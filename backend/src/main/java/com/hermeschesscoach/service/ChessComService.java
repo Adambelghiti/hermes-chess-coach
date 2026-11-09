@@ -1,5 +1,6 @@
 package com.hermeschesscoach.service;
 
+import com.hermeschesscoach.dto.ChessArchivesResponse;
 import com.hermeschesscoach.dto.ChessPlayerResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -32,5 +33,12 @@ public class ChessComService {
                     ex
             );
         }
+    }
+
+    public ChessArchivesResponse getArchives(String username){
+        return restClient.get()
+                .uri("/player/{username}/games/archives",username)
+                .retrieve()
+                .body(ChessArchivesResponse.class);
     }
 }

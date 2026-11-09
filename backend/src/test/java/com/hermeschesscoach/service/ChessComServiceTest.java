@@ -1,5 +1,6 @@
 package com.hermeschesscoach.service;
 
+import com.hermeschesscoach.dto.ChessArchivesResponse;
 import com.hermeschesscoach.dto.ChessPlayerResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -73,6 +74,36 @@ class ChessComServiceTest {
         assertEquals(HttpStatus.NOT_FOUND , exception.getStatusCode());
 
         // TODO 2 : vérifier les requêtes du serveur simulé
+        server.verify();
+    }
+
+    @Test
+    void shouldFetchPlayerArchives() {
+
+        RestClient.Builder builder = RestClient.builder();
+
+        MockRestServiceServer server =
+                MockRestServiceServer.bindTo(builder).build();
+
+        server.expect(
+                requestTo("https://api.chess.com/pub/player/adam3zwa/games/archives")
+        ).andRespond(
+                withSuccess("""
+                {
+                    "archives": [
+                        "https://api.chess.com/pub/player/adam3zwa/games/2026/10",
+                        "https://api.chess.com/pub/player/adam3zwa/games/2026/11"
+                    ]
+                }
+                """, MediaType.APPLICATION_JSON)
+        );
+
+        ChessComService service = new ChessComService(builder);
+
+        ChessArchivesResponse result = service.getArchives("adam3zwa");
+
+        assertEquals(2, result.archives().size());
+
         server.verify();
     }
 }

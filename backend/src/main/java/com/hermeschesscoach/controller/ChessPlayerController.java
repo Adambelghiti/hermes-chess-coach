@@ -1,5 +1,6 @@
 package com.hermeschesscoach.controller;
 
+import com.hermeschesscoach.dto.ChessArchivesResponse;
 import com.hermeschesscoach.dto.ChessPlayerResponse;
 import com.hermeschesscoach.service.ChessComService;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,5 +23,11 @@ public class ChessPlayerController {
             @PathVariable String username
     ){
         return chessComService.getPlayer(username);
+    }
+
+    @GetMapping("/{username}/archives")
+    public ChessArchivesResponse getArchives(
+            @PathVariable String username) {
+        return chessComService.getArchives(username);
     }
 }
