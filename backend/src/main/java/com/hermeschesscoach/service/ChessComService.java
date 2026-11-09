@@ -1,8 +1,11 @@
 package com.hermeschesscoach.service;
 
 import com.hermeschesscoach.dto.ChessPlayerResponse;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class ChessComService {
@@ -16,9 +19,18 @@ public class ChessComService {
     }
 
     public ChessPlayerResponse getPlayer(String username){
-        return restClient.get()
-                .uri("/player/{username}",username)
-                .retrieve()
-                .body(ChessPlayerResponse.class);
+        try {
+            return restClient.get()
+                    .uri("/player/{username}",username)
+                    .retrieve()
+                    .body(ChessPlayerResponse.class);
+
+        } catch ( HttpClientErrorException.NotFound ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Chess.com player not found: "+ username,
+                    ex
+            );
+        }
     }
 }

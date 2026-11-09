@@ -2,12 +2,16 @@ package com.hermeschesscoach.service;
 
 import com.hermeschesscoach.dto.ChessPlayerResponse;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.server.ResponseStatusException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 class ChessComServiceTest {
@@ -42,6 +46,33 @@ class ChessComServiceTest {
         assertEquals("hikaru", result.username());
         assertEquals("GM", result.title());
 
+        server.verify();
+    }
+
+    @Test
+    void shouldReturnNotFoundForUnknownPlayer() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server =
+                MockRestServiceServer.bindTo(builder).build();
+
+        server.expect(
+                requestTo("https://api.chess.com/pub/player/joueurinexistant")
+        ).andRespond(
+                withStatus(HttpStatus.NOT_FOUND)
+        );
+
+        ChessComService service = new ChessComService(builder);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> service.getPlayer("joueurinexistant")
+        );
+
+        // TODO 1 : vérifier que exception.getStatusCode()
+        // est égal à HttpStatus.NOT_FOUND
+        assertEquals(HttpStatus.NOT_FOUND , exception.getStatusCode());
+
+        // TODO 2 : vérifier les requêtes du serveur simulé
         server.verify();
     }
 }
