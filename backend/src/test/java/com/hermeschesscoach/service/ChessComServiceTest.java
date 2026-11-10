@@ -1,6 +1,8 @@
 package com.hermeschesscoach.service;
 
 import com.hermeschesscoach.dto.ChessArchivesResponse;
+import com.hermeschesscoach.dto.ChessGameResponse;
+import com.hermeschesscoach.dto.ChessMonthlyGamesResponse;
 import com.hermeschesscoach.dto.ChessPlayerResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -103,6 +105,61 @@ class ChessComServiceTest {
         ChessArchivesResponse result = service.getArchives("adam3zwa");
 
         assertEquals(2, result.archives().size());
+
+        server.verify();
+    }
+
+    @Test
+    void shouldFetchMonthlyGames() {
+
+        // Préparer notre client HTTP
+        RestClient.Builder builder = RestClient.builder();
+
+        MockRestServiceServer server =
+                MockRestServiceServer.bindTo(builder).build();
+
+        // Simuler la réponse de Chess.com
+        server.expect(
+                requestTo(
+                        "https://api.chess.com/pub/player/adam3zwa/games/2026/11"
+                )
+        ).andRespond(
+                withSuccess("""
+                {
+                    "games": [
+                        {
+                            "url": "https://www.chess.com/game/live/123456",
+                            "pgn": "1. e4 e5 2. Nf3 Nc6",
+                            "time_class": "bullet",
+                            "white": {
+                                "username": "adam3zwa",
+                                "rating": 832,
+                                "result": "win"
+                            },
+                            "black": {
+                                "username": "opponent",
+                                "rating": 900,
+                                "result": "resigned"
+                            }
+                        }
+                    ]
+                }
+                """, MediaType.APPLICATION_JSON)
+        );
+
+        // Appeler notre vrai service
+        ChessComService service = new ChessComService(builder);
+
+        ChessMonthlyGamesResponse response =
+                service.getMonthlyGames("adam3zwa", 2026, 11);
+
+        // Vérifier les données
+        assertEquals(1, response.games().size());
+
+        ChessGameResponse game = response.games().get(0);
+
+        assertEquals("bullet", game.timeClass());
+        assertEquals("adam3zwa", game.white().username());
 
         server.verify();
     }

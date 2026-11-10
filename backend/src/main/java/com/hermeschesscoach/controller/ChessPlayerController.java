@@ -1,6 +1,7 @@
 package com.hermeschesscoach.controller;
 
 import com.hermeschesscoach.dto.ChessArchivesResponse;
+import com.hermeschesscoach.dto.ChessMonthlyGamesResponse;
 import com.hermeschesscoach.dto.ChessPlayerResponse;
 import com.hermeschesscoach.service.ChessComService;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,5 +30,14 @@ public class ChessPlayerController {
     public ChessArchivesResponse getArchives(
             @PathVariable String username) {
         return chessComService.getArchives(username);
+    }
+
+    @GetMapping("/{username}/games/{year}/{month}")
+    public ChessMonthlyGamesResponse getMonthlyGames(
+            @PathVariable String username,
+            @PathVariable int year,
+            @PathVariable int month
+    ){
+        return chessComService.getMonthlyGames(username,year,month);
     }
 }
