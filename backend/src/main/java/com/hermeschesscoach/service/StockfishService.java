@@ -10,6 +10,15 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import com.hermeschesscoach.dto.EngineLine;
+import com.hermeschesscoach.dto.MultiPvResponse;
+
+import java.util.List;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Map;
+import java.util.TreeMap;
+
 import java.io.*;
 import java.util.concurrent.TimeUnit;
 
@@ -246,6 +255,207 @@ public class StockfishService {
 
         } catch (RuntimeException e) {
             throw new IllegalArgumentException("Invalid FEN", e);
+        }
+    }
+
+    private MultiPvResponse readMultiPv(
+            BufferedReader reader) throws IOException {
+
+        Map<Integer, EngineLine> lines = new TreeMap<>();
+
+        String line;
+
+        while ((line = reader.readLine()) != null) {
+
+            // Parse complete principal variations.
+            if (line.startsWith("info depth ")
+                    && line.contains(" pv ")
+                    && line.contains(" score ")
+                    && !line.contains(" lowerbound")
+                    && !line.contains(" upperbound")) {
+
+                EngineLine engineLine = parseEngineLine(line);
+
+                if (engineLine != null) {
+
+                    EngineLine previous =
+                            lines.get(engineLine.rank());
+
+                    if (previous == null
+                            || engineLine.depth() >= previous.depth()) {
+
+                        lines.put(engineLine.rank(),engineLine);
+                    }
+                }
+            }
+
+            // Return the final search result.
+            if (line.startsWith("bestmove ")) {
+
+                String bestMove = line.split("\\s+")[1];
+
+                return new MultiPvResponse(
+                    bestMove,
+                List.copyOf(lines.values())
+            );
+            }
+        }
+
+        throw new IOException("Stockfish MultiPV result not found");
+    }
+    private EngineLine parseEngineLine(String line) {
+
+        String[] parts = line.trim().split("\\s+");
+
+        int rank = 1;
+        int depth = 0;
+
+        Integer centipawns = null;
+        Integer mateIn = null;
+
+        List<String> moves = new ArrayList<>();
+
+        for (int i = 0; i < parts.length; i++) {
+
+            switch (parts[i]) {
+
+                case "depth" -> {
+                    depth = Integer.parseInt(parts[++i]);
+                }
+
+                case "multipv" -> {
+                    rank = Integer.parseInt(parts[++i]);
+                }
+
+                case "score" -> {
+
+                    String scoreType = parts[++i];
+                    int scoreValue = Integer.parseInt(parts[++i]);
+
+                    if (scoreType.equals("cp")) {
+                        centipawns = scoreValue;
+                    } else if (scoreType.equals("mate")) {
+                        mateIn = scoreValue;
+                    }
+                }
+
+                case "pv" -> {
+
+                    moves.addAll(
+                            Arrays.asList(parts)
+                                    .subList(i + 1, parts.length)
+                    );
+
+                    return new EngineLine(
+                            rank,
+                            depth,
+                            centipawns,
+                            mateIn,
+                            List.copyOf(moves)
+                    );
+                }
+            }
+        }
+
+        return null;
+    }
+
+    public MultiPvResponse evaluateMultiPv(
+            String fen, int depth, int variations)
+            throws IOException, InterruptedException {
+
+        if (depth < 1 || depth > 20) {
+            throw new IllegalArgumentException(
+                    "Depth must be between 1 and 20"
+            );
+        }
+        if (variations < 1 || variations > 5) {
+            throw new IllegalArgumentException(
+                    "Variations must be between 1 and 5"
+            );
+        }
+
+        validateFen(fen);
+
+        ProcessBuilder builder =
+                new ProcessBuilder(stockfishPath);
+
+        builder.redirectErrorStream(true);
+
+        Process process = builder.start();
+
+        AtomicBoolean timedOut = new AtomicBoolean(false);
+
+        ScheduledExecutorService scheduler =
+                Executors.newSingleThreadScheduledExecutor();
+
+        ScheduledFuture<?> timeout = scheduler.schedule(() -> {
+            timedOut.set(true);
+            process.destroyForcibly();
+        }, 15, TimeUnit.SECONDS);
+
+        try (
+                BufferedWriter writer = new BufferedWriter(
+                        new OutputStreamWriter(process.getOutputStream())
+                );
+
+                BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(process.getInputStream())
+                )
+        ) {
+
+            // Initialize the UCI protocol.
+            sendCommand(writer, "uci");
+            readUntil(reader, "uciok");
+
+            sendCommand(writer,
+                    "setoption name MultiPV value " + variations);
+
+            // Wait until the engine is ready.
+            sendCommand(writer, "isready");
+            readUntil(reader, "readyok");
+
+            // Load the requested position.
+            sendCommand(writer, "position fen " + fen);
+
+            // Start the search at the requested depth.
+            sendCommand(writer, "go depth " + depth);
+
+            // Read the complete engine evaluation.
+            MultiPvResponse result =
+                    readMultiPv(reader);
+            // Request a graceful shutdown.
+            sendCommand(writer, "quit");
+
+            if (timedOut.get()) {
+                throw new IOException("Stockfish analysis timed out");
+            }
+
+            // Return the evaluation.
+            return result;
+
+        } catch (IOException e) {
+
+            if (timedOut.get()) {
+                throw new IOException("Stockfish analysis timed out", e);
+            }
+
+            throw e;
+
+        } finally {
+
+            timeout.cancel(false);
+            scheduler.shutdownNow();
+
+            try {
+                if (!process.waitFor(2, TimeUnit.SECONDS)) {
+                    process.destroyForcibly();
+                }
+            } finally {
+                if (process.isAlive()) {
+                    process.destroyForcibly();
+                }
+            }
         }
     }
 }

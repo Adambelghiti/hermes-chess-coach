@@ -13,25 +13,27 @@ public class ChessPositionService {
 
     public List<String> getPositionHistory(String san) throws Exception {
 
-        // TODO 1 : Créer une MoveList
+        // Parse the SAN notation into a move list.
         MoveList moves = new MoveList();
-        // TODO 2 : Charger la séquence SAN
         moves.loadFromSan(san);
-        // TODO 3 : Créer un Board
+
+        // Reuse the method that handles move replay.
+        return getPositionHistory(moves);
+    }
+
+    public List<String> getPositionHistory(MoveList moves) {
+
+        // Create a board in its initial position.
         Board board = new Board();
-        // TODO 4 : Créer une ArrayList<String>
-        // appelée positions
-        List<String> positions= new ArrayList<>();
-        // TODO 5 : Ajouter la position initiale
+        List<String> positions = new ArrayList<>();
+        // Store the initial FEN before applying moves.
         positions.add(board.getFen());
-        // TODO 6 : Parcourir les coups
-        for(Move move : moves){
-        // TODO 7 : Appliquer chaque coup
+        // Replay each move and save the resulting FEN.
+        for (Move move : moves) {
             board.doMove(move);
-        // TODO 8 : Ajouter le FEN après chaque coup
             positions.add(board.getFen());
         }
-        // TODO 9 : Retourner la liste
+        // Return the complete position history.
         return positions;
     }
 }

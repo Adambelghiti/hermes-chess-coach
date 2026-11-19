@@ -5,5 +5,5 @@ import java.util.List;
 public record GameAnalysisResponse(
         int moveCount,
         List<String> positions,
-        List<MoveAnalysisResponse> moves
+        List<AnalyzedMoveResponse> moves
 ) {}

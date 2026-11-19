@@ -12,13 +12,16 @@ public class GameAnalysisService {
 
     private final StockfishService stockfishService;
     private final MoveAnalysisService moveAnalysisService;
+    private final ExpectedPointsService expectedPointsService;
 
     public GameAnalysisService(
             StockfishService stockfishService,
-            MoveAnalysisService moveAnalysisService) {
+            MoveAnalysisService moveAnalysisService,
+            ExpectedPointsService expectedPointsService) {
 
         this.stockfishService = stockfishService;
         this.moveAnalysisService = moveAnalysisService;
+        this.expectedPointsService = expectedPointsService;
     }
 
     public MoveAnalysisResponse analyzeMove(
@@ -42,34 +45,45 @@ public class GameAnalysisService {
             StockfishEvaluationResponse before,
             StockfishEvaluationResponse after) {
 
-        // Handle mate scores separately.
-        if (before.centipawns() == null
-                || after.centipawns() == null) {
+        Integer centipawnLoss = null;
 
-            return new MoveAnalysisResponse(
-                    before.bestMove(),
-                    before.centipawns(),
-                    after.centipawns(),
-                    null,
-                    null
-            );
+        // Calculate CPL when both evaluations contain centipawns.
+        if (before.centipawns() != null
+                && after.centipawns() != null) {
+
+            centipawnLoss =
+                    moveAnalysisService.calculateCentipawnLoss(
+                            before.centipawns(),
+                            after.centipawns()
+                    );
         }
 
-        // Calculate and classify the centipawn loss.
-        int loss = moveAnalysisService.calculateCentipawnLoss(
-                before.centipawns(),
-                after.centipawns()
-        );
+        // Calculate expected points for the player.
+        double beforePoints =
+                expectedPointsService.calculateExpectedPoints(before);
 
+        // Convert the opponent's expected points.
+        double afterPoints =
+                1.0 - expectedPointsService.calculateExpectedPoints(after);
+
+        // Calculate expected points loss.
+        double pointsLoss = Math.max(0.0, beforePoints - afterPoints);
+
+        // Classify the move using the new model.
         MoveClassification classification =
-                moveAnalysisService.classifyMove(loss);
+                moveAnalysisService.classifyExpectedPointsLoss(pointsLoss);
 
         return new MoveAnalysisResponse(
                 before.bestMove(),
                 before.centipawns(),
                 after.centipawns(),
-                loss,
-                classification
-        );
+                before.mateIn(),
+                after.mateIn(),
+                centipawnLoss,
+                beforePoints,
+                afterPoints,
+                pointsLoss,
+            classification
+    );
     }
 }

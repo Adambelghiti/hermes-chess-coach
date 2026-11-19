@@ -1,4 +1,8 @@
 package com.hermeschesscoach.dto;
 
-public class MultiPvResponse {
-}
+import java.util.List;
+
+public record MultiPvResponse(
+        String bestMove,
+        List<EngineLine> lines
+) {}

@@ -1,4 +1,11 @@
 package com.hermeschesscoach.dto;
 
-public class SacrificeCandidate {
-}
+public record SacrificeCandidate(
+        String square,
+        String piece,
+        int pieceValue,
+        int beforeRisk,
+        int afterRisk,
+        int sacrificeValue,
+        boolean movedPiece
+) {}

@@ -49,4 +49,38 @@ class MoveAnalysisServiceTest {
 
         assertEquals(MoveClassification.BLUNDER, result);
     }
+
+    @Test
+    void shouldClassifyExpectedPointsLoss() {
+
+        assertEquals(
+                MoveClassification.BEST,
+                service.classifyExpectedPointsLoss(0.0)
+        );
+
+        assertEquals(
+                MoveClassification.EXCELLENT,
+                service.classifyExpectedPointsLoss(0.01)
+        );
+
+        assertEquals(
+                MoveClassification.GOOD,
+                service.classifyExpectedPointsLoss(0.03)
+        );
+
+        assertEquals(
+                MoveClassification.INACCURACY,
+                service.classifyExpectedPointsLoss(0.07)
+        );
+
+        assertEquals(
+                MoveClassification.MISTAKE,
+                service.classifyExpectedPointsLoss(0.15)
+        );
+
+        assertEquals(
+                MoveClassification.BLUNDER,
+                service.classifyExpectedPointsLoss(0.25)
+        );
+    }
 }

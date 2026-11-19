@@ -1,11 +1,12 @@
 package com.hermeschesscoach.service;
 
+import com.hermeschesscoach.dto.AnalyzedMoveResponse;
 import com.hermeschesscoach.dto.GameAnalysisResponse;
 import com.hermeschesscoach.dto.MoveAnalysisResponse;
+import com.hermeschesscoach.dto.PlayedMove;
 import com.hermeschesscoach.dto.StockfishEvaluationResponse;
 import org.springframework.stereotype.Service;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -15,61 +16,83 @@ public class GameReviewService {
     private final PgnParsingService pgnParsingService;
     private final StockfishService stockfishService;
     private final GameAnalysisService gameAnalysisService;
+    private final AdvancedMoveAnalysisService advancedMoveAnalysisService;
 
     public GameReviewService(
             PgnParsingService pgnParsingService,
             StockfishService stockfishService,
-            GameAnalysisService gameAnalysisService) {
+            GameAnalysisService gameAnalysisService,
+            AdvancedMoveAnalysisService advancedMoveAnalysisService) {
 
         this.pgnParsingService = pgnParsingService;
         this.stockfishService = stockfishService;
         this.gameAnalysisService = gameAnalysisService;
+        this.advancedMoveAnalysisService = advancedMoveAnalysisService;
     }
 
     public GameAnalysisResponse analyzeGame(
             String pgn, int depth) throws Exception {
 
-        // Generate the complete position history.
-        List<String> positions =
-                pgnParsingService.getPositionHistory(pgn);
+        List<PlayedMove> playedMoves =
+                pgnParsingService.getPlayedMoves(pgn);
 
+        List<String> positions = new ArrayList<>();
+
+        // Build the complete position history.
+        if (playedMoves.isEmpty()) {
+
+            positions.addAll(
+                    pgnParsingService.getPositionHistory(pgn)
+            );
+
+            return new GameAnalysisResponse(
+                    0,
+                    List.copyOf(positions),
+                    List.of()
+            );
+        }
+
+        positions.add(playedMoves.getFirst().beforeFen());
+
+        for (PlayedMove move : playedMoves) {
+            positions.add(move.afterFen());
+        }
+
+        // Evaluate every position once.
         List<StockfishEvaluationResponse> evaluations =
                 new ArrayList<>();
 
-        // Evaluate each position only once.
         for (String fen : positions) {
-
-            StockfishEvaluationResponse evaluation =
-                    stockfishService.evaluate(fen, depth);
-
-            evaluations.add(evaluation);
+            evaluations.add(
+                    stockfishService.evaluate(fen, depth)
+            );
         }
 
-        List<MoveAnalysisResponse> moves =
-                new ArrayList<>();
+        List<AnalyzedMoveResponse> moves = new ArrayList<>();
 
-        // Compare consecutive position evaluations.
-        for (int i = 0; i < evaluations.size() - 1; i++) {
-
-            StockfishEvaluationResponse before =
-                    evaluations.get(i);
-
-            StockfishEvaluationResponse after =
-                    evaluations.get(i+1);
+        // Analyze and classify every played move.
+        for (int i = 0; i < playedMoves.size(); i++) {
 
             MoveAnalysisResponse analysis =
                     gameAnalysisService.analyzeEvaluations(
-                            before, after
+                            evaluations.get(i),
+                            evaluations.get(i + 1)
                     );
 
-            moves.add(analysis);
+            AnalyzedMoveResponse analyzedMove =
+                    advancedMoveAnalysisService.analyzeAdvancedMove(
+                            playedMoves.get(i),
+                            analysis,
+                            depth
+                    );
+
+            moves.add(analyzedMove);
         }
 
-        // Return the complete game analysis.
         return new GameAnalysisResponse(
                 moves.size(),
-        positions,
-                moves
+                List.copyOf(positions),
+                List.copyOf(moves)
         );
     }
 }

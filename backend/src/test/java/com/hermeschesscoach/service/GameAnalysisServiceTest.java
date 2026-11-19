@@ -25,7 +25,8 @@ class GameAnalysisServiceTest {
         GameAnalysisService service =
                 new GameAnalysisService(
                         stockfishService,
-                        moveAnalysisService
+                        moveAnalysisService,
+                        new ExpectedPointsService()
                 );
 
         String beforeFen = "before-position";
@@ -66,7 +67,8 @@ class GameAnalysisServiceTest {
         GameAnalysisService service =
                 new GameAnalysisService(
                         stockfishService,
-                        new MoveAnalysisService()
+                        new MoveAnalysisService(),
+                        new ExpectedPointsService()
                 );
 
         when(stockfishService.evaluate("before", 10))
@@ -82,10 +84,16 @@ class GameAnalysisServiceTest {
         MoveAnalysisResponse result =
                 service.analyzeMove("before", "after", 10);
 
-        // Verify that centipawn loss is unavailable.
         assertNull(result.centipawnLoss());
 
-        // Verify that classification is unavailable.
-        assertNull(result.classification());
+        assertEquals(3, result.afterMateIn());
+
+        assertEquals(0.0,
+                result.afterExpectedPoints(), 0.0001);
+
+        assertEquals(
+                MoveClassification.BLUNDER,
+                result.classification()
+        );
     }
 }

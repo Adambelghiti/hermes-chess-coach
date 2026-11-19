@@ -1,4 +1,7 @@
 package com.hermeschesscoach.dto;
 
-public class MaterialEvaluationResponse {
-}
+public record MaterialEvaluationResponse(
+        int whiteMaterial,
+        int blackMaterial,
+        int balance
+) {}

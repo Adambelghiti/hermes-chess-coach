@@ -3,11 +3,18 @@ package com.hermeschesscoach.service;
 import com.hermeschesscoach.dto.PgnAnalysisResponse;
 import org.junit.jupiter.api.Test;
 
+import com.hermeschesscoach.dto.PlayedMove;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 public class PgnParsingServiceTest {
+
+    private final ChessPositionService chessPositionService =
+            new ChessPositionService();
+
+    private final PgnParsingService service =
+            new PgnParsingService(chessPositionService);
 
     @Test
     void parsePgn() throws Exception {
@@ -23,7 +30,8 @@ public class PgnParsingServiceTest {
             3. Bc4 Bc5 1-0
             """;
 
-        PgnParsingService service = new PgnParsingService();
+        ChessPositionService chessPositionService = new ChessPositionService();
+        PgnParsingService service = new PgnParsingService(chessPositionService);
 
         PgnAnalysisResponse result = service.parse(pgn);
 
@@ -53,7 +61,8 @@ public class PgnParsingServiceTest {
         """;
 
         //  Créer PgnParsingService
-        PgnParsingService service = new PgnParsingService();
+        ChessPositionService chessPositionService = new ChessPositionService();
+        PgnParsingService service = new PgnParsingService(chessPositionService);
         //  Appeler getPositionHistory(pgn)
         // et stocker le résultat dans une List<String>
         List<String> positions= service.getPositionHistory(pgn);
@@ -68,6 +77,51 @@ public class PgnParsingServiceTest {
         assertEquals(
                 "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
                 positions.getLast()
+        );
+    }
+
+    @Test
+    void shouldExtractPlayedMoves() throws Exception {
+
+        String pgn = """
+            [Event "Test Game"]
+            [White "Player1"]
+            [Black "Player2"]
+            [WhiteElo "1500"]
+            [BlackElo "1650"]
+            [Result "*"]
+
+            1. e4 e5 2. Nf3 Nc6 *
+            """;
+
+        List<PlayedMove> moves =
+                service.getPlayedMoves(pgn);
+
+        assertEquals(4, moves.size());
+
+        PlayedMove firstMove = moves.getFirst();
+
+        assertEquals(1, firstMove.ply());
+        assertEquals("WHITE", firstMove.color());
+        assertEquals("Player1", firstMove.playerName());
+        assertEquals(1500, firstMove.playerRating());
+        assertEquals("e2e4", firstMove.uci());
+        assertEquals("e4", firstMove.san());
+
+        PlayedMove secondMove = moves.get(1);
+
+        assertEquals("BLACK", secondMove.color());
+        assertEquals(1650, secondMove.playerRating());
+
+        PlayedMove thirdMove = moves.get(2);
+
+        assertEquals(2, thirdMove.moveNumber());
+        assertEquals("Nf3", thirdMove.san());
+
+        // Verify continuity between consecutive positions.
+        assertEquals(
+                firstMove.afterFen(),
+                secondMove.beforeFen()
         );
     }
 }

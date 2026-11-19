@@ -37,4 +37,38 @@ public class MoveAnalysisService {
 
         return MoveClassification.BLUNDER;
     }
+
+    public MoveClassification classifyExpectedPointsLoss(
+            double loss) {
+
+        if (!Double.isFinite(loss)
+                || loss < 0.0 || loss > 1.0) {
+            throw new IllegalArgumentException(
+                    "Invalid expected points loss"
+            );
+        }
+
+        // Classify the move using expected points thresholds.
+        if (loss == 0.0) {
+            return MoveClassification.BEST;
+        }
+
+        if (loss < 0.02) {
+            return MoveClassification.EXCELLENT;
+        }
+
+        if (loss < 0.05) {
+            return MoveClassification.GOOD;
+        }
+
+        if (loss < 0.10) {
+            return MoveClassification.INACCURACY;
+        }
+
+        if (loss < 0.20) {
+            return MoveClassification.MISTAKE;
+        }
+
+        return MoveClassification.BLUNDER;
+    }
 }
