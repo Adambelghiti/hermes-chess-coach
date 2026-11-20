@@ -1,6 +1,7 @@
 package com.hermeschesscoach.service;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import com.hermeschesscoach.dto.StockfishEvaluationResponse;
 
@@ -26,10 +27,21 @@ import java.util.concurrent.TimeUnit;
 public class StockfishService {
 
     private final String stockfishPath;
+    private final long timeoutMillis;
 
+    @Autowired
     public StockfishService(
             @Value("${stockfish.path}") String stockfishPath) {
+        this(stockfishPath, 15_000);
+    }
+
+    StockfishService(String stockfishPath, long timeoutMillis) {
         this.stockfishPath = stockfishPath;
+        this.timeoutMillis = timeoutMillis;
+    }
+
+    protected Process startEngine() throws IOException {
+        return new ProcessBuilder(stockfishPath).redirectErrorStream(true).start();
     }
 
     private void sendCommand(
@@ -73,12 +85,7 @@ public class StockfishService {
 
         validateFen(fen);
 
-        ProcessBuilder builder =
-                new ProcessBuilder(stockfishPath);
-
-        builder.redirectErrorStream(true);
-
-        Process process = builder.start();
+        Process process = startEngine();
 
         AtomicBoolean timedOut = new AtomicBoolean(false);
 
@@ -88,7 +95,7 @@ public class StockfishService {
         ScheduledFuture<?> timeout = scheduler.schedule(() -> {
             timedOut.set(true);
             process.destroyForcibly();
-        }, 15, TimeUnit.SECONDS);
+        }, timeoutMillis, TimeUnit.MILLISECONDS);
 
         try (
                 BufferedWriter writer = new BufferedWriter(
@@ -121,7 +128,7 @@ public class StockfishService {
              sendCommand(writer, "quit");
 
             if (timedOut.get()) {
-                throw new IOException("Stockfish analysis timed out");
+                throw new EngineTimeoutException(null);
             }
 
             // Return the evaluation.
@@ -130,11 +137,13 @@ public class StockfishService {
         } catch (IOException e) {
 
             if (timedOut.get()) {
-                throw new IOException("Stockfish analysis timed out", e);
+                throw new EngineTimeoutException(e);
             }
 
             throw e;
 
+        } catch (NumberFormatException | IndexOutOfBoundsException e) {
+            throw new IOException("Invalid engine response", e);
         } finally {
 
             timeout.cancel(false);
@@ -377,12 +386,7 @@ public class StockfishService {
 
         validateFen(fen);
 
-        ProcessBuilder builder =
-                new ProcessBuilder(stockfishPath);
-
-        builder.redirectErrorStream(true);
-
-        Process process = builder.start();
+        Process process = startEngine();
 
         AtomicBoolean timedOut = new AtomicBoolean(false);
 
@@ -392,7 +396,7 @@ public class StockfishService {
         ScheduledFuture<?> timeout = scheduler.schedule(() -> {
             timedOut.set(true);
             process.destroyForcibly();
-        }, 15, TimeUnit.SECONDS);
+        }, timeoutMillis, TimeUnit.MILLISECONDS);
 
         try (
                 BufferedWriter writer = new BufferedWriter(
@@ -428,7 +432,7 @@ public class StockfishService {
             sendCommand(writer, "quit");
 
             if (timedOut.get()) {
-                throw new IOException("Stockfish analysis timed out");
+                throw new EngineTimeoutException(null);
             }
 
             // Return the evaluation.
@@ -437,11 +441,13 @@ public class StockfishService {
         } catch (IOException e) {
 
             if (timedOut.get()) {
-                throw new IOException("Stockfish analysis timed out", e);
+                throw new EngineTimeoutException(e);
             }
 
             throw e;
 
+        } catch (NumberFormatException | IndexOutOfBoundsException e) {
+            throw new IOException("Invalid engine response", e);
         } finally {
 
             timeout.cancel(false);

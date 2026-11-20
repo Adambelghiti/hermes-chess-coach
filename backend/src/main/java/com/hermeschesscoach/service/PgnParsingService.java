@@ -69,6 +69,16 @@ public class PgnParsingService {
     public List<PlayedMove> getPlayedMoves(String pgn)
             throws Exception {
 
+        try {
+            return readPlayedMoves(normalizeReviewPgn(pgn));
+        } catch (Exception exception) {
+            // Confine client-input translation to parsing, never engine analysis.
+            throw new InvalidPgnException(exception);
+        }
+    }
+
+    private List<PlayedMove> readPlayedMoves(String pgn) throws Exception {
+
         Game game = GameLoader.loadNextGame(
                 Arrays.asList(pgn.split("\\R")).iterator()
         );
@@ -77,6 +87,7 @@ public class PgnParsingService {
 
         MoveList moves = game.getHalfMoves();
 
+        validateReviewStartFen(moves.getStartFen());
         String[] sanMoves = moves.toSanArray();
 
         Board board = new Board();
@@ -102,7 +113,7 @@ public class PgnParsingService {
             String uci = move.toString();
 
             // Replay the move.
-            if (!board.doMove(move)) {
+            if (!board.doMove(move, true)) {
                 throw new IllegalArgumentException(
                         "Invalid move: " + uci
                 );
@@ -125,6 +136,127 @@ public class PgnParsingService {
         }
 
         return playedMoves;
+    }
+
+    private String normalizeReviewPgn(String pgn) {
+        if (pgn == null || pgn.isBlank()) {
+            throw new IllegalArgumentException("Missing PGN");
+        }
+        pgn = pgn.stripLeading();
+        if (pgn.startsWith("\uFEFF")) {
+            pgn = pgn.substring(1);
+        }
+        StringBuilder cleaned = new StringBuilder();
+        boolean comment = false;
+        boolean lineComment = false;
+        boolean tag = false;
+        boolean quoted = false;
+        boolean escaped = false;
+        int variations = 0;
+        for (char c : pgn.toCharArray()) {
+            if (lineComment) {
+                if (c == '\n' || c == '\r') {
+                    lineComment = false;
+                    cleaned.append('\n');
+                }
+                continue;
+            }
+            if (comment) {
+                if (c == '}') {
+                    comment = false;
+                    cleaned.append(' ');
+                }
+                continue;
+            }
+            if (tag) {
+                cleaned.append(c);
+                if (escaped) {
+                    escaped = false;
+                } else if (c == '\\' && quoted) {
+                    escaped = true;
+                } else if (c == '"') {
+                    quoted = !quoted;
+                } else if (c == ']' && !quoted) {
+                    tag = false;
+                }
+                continue;
+            }
+            switch (c) {
+                case '[' -> tag = true;
+                case '{' -> comment = true;
+                case ';' -> lineComment = true;
+                case '(' -> {
+                    if (++variations > 32) {
+                        throw new IllegalArgumentException("Too many nested variations");
+                    }
+                }
+                case ')' -> {
+                    if (--variations < 0) {
+                        throw new IllegalArgumentException("Unbalanced variation");
+                    }
+                }
+                case '}', ']' -> throw new IllegalArgumentException("Unexpected delimiter");
+                default -> { }
+            }
+            if (!comment && !lineComment) {
+                cleaned.append(c);
+            } else {
+                cleaned.append(' ');
+            }
+        }
+        if (comment || tag || variations != 0) {
+            throw new IllegalArgumentException("Unclosed PGN structure");
+        }
+
+        StringBuilder headers = new StringBuilder();
+        StringBuilder moveText = new StringBuilder();
+        for (String line : cleaned.toString().split("\\R")) {
+            String trimmed = line.strip();
+            if (trimmed.startsWith("[")) {
+                // Possessive repetition avoids regex stack growth on long tag values.
+                if (!moveText.toString().isBlank()
+                        || !trimmed.matches("\\[[A-Za-z0-9_]+\\s+\"(?:[^\"\\\\]++|\\\\[\"\\\\])*+\"\\s*\\]")) {
+                    throw new IllegalArgumentException("Invalid PGN tag");
+                }
+                headers.append(trimmed).append('\n');
+            } else {
+                moveText.append(trimmed).append(' ');
+            }
+        }
+        // Chesslib otherwise silently discards movetext without a result marker.
+        String text = moveText.toString().strip();
+        Matcher result = Pattern.compile("(?<!\\S)(?:1-0|0-1|1/2-1/2|\\*)(?!\\S)").matcher(text);
+        if (result.find()) {
+            if (result.end() != text.length()) {
+                throw new IllegalArgumentException("Expected a single game");
+            }
+        } else {
+            text += " *";
+        }
+        return headers + "\n" + text;
+    }
+
+    private void validateReviewStartFen(String fen) {
+        if (fen == null || !fen.matches(
+                "[prnbqkPRNBQK1-8/]+ [wb] (-|K?Q?k?q?) (-|[a-h][36]) [0-9]+ [1-9][0-9]*")) {
+            throw new IllegalArgumentException("Invalid starting FEN");
+        }
+        String placement = fen.split(" ")[0];
+        String[] ranks = placement.split("/", -1);
+        if (ranks.length != 8
+                || placement.chars().filter(c -> c == 'K').count() != 1
+                || placement.chars().filter(c -> c == 'k').count() != 1) {
+            throw new IllegalArgumentException("Invalid starting board");
+        }
+        for (String rank : ranks) {
+            int squares = 0;
+            for (char c : rank.toCharArray()) {
+                squares += Character.isDigit(c) ? c - '0' : 1;
+            }
+            if (squares != 8) {
+                throw new IllegalArgumentException("Invalid starting board rank");
+            }
+        }
     }
 
     private Integer extractRating(String pgn, Side side) {
