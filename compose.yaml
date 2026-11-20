@@ -1,0 +1,25 @@
+services:
+  backend:
+    build: .
+    image: hermes-chess-coach:local
+    environment:
+      HERMES_AUTH_TOKENS: ${HERMES_AUTH_TOKENS:?Set configured identity token hashes}
+      HERMES_CORS_ORIGINS: ${HERMES_CORS_ORIGINS:-}
+    ports:
+      - "127.0.0.1:8080:8080"
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1536m
+    cpus: 2.0
+    pids_limit: 128
+    stop_grace_period: 30s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
