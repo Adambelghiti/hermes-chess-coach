@@ -33,7 +33,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {"review.jobs.workers=1", "review.jobs.queue-capacity=1",
         "review.jobs.deadline-millis=1000"})
 @AutoConfigureMockMvc
-class ReviewJobHttpIntegrationTest {
+@org.springframework.security.test.context.support.WithMockUser("alice")
+class ReviewJobHttpIntegrationTest extends com.hermeschesscoach.AuthenticatedBackendTest {
     @Autowired private MockMvc mvc;
     @MockitoBean private StockfishService engine;
     @MockitoBean private SacrificeDetectionService sacrifices;

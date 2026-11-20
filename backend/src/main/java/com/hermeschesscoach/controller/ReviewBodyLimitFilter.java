@@ -32,16 +32,20 @@ public class ReviewBodyLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        if (!"POST".equals(request.getMethod())) return true;
+        return !isReviewSubmission(request);
+    }
+
+    public static boolean isReviewSubmission(HttpServletRequest request) {
+        if (!"POST".equals(request.getMethod())) return false;
         try {
             String uri = request.getRequestURI();
             String context = request.getContextPath();
             if (!context.isEmpty() && uri.startsWith(context)) uri = uri.substring(context.length());
             // Decode and normalize exactly like the router, so an encoded or
             // matrix-parameter variant cannot skip the body cap.
-            return !REVIEW_PATHS.contains(normalize(uri));
+            return REVIEW_PATHS.contains(normalize(uri));
         } catch (IllegalArgumentException malformed) {
-            return false; // malformed path: still bound the bytes before rejecting it
+            return true; // malformed path: still bound the bytes before rejecting it
         }
     }
 
@@ -64,7 +68,7 @@ public class ReviewBodyLimitFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        request.setAttribute(STARTED_NANOS, System.nanoTime());
+        if (request.getAttribute(STARTED_NANOS) == null) request.setAttribute(STARTED_NANOS, System.nanoTime());
         if (request.getContentLengthLong() > maxBytes) {
             reject(response, 413, "REVIEW_BODY_TOO_LARGE", "Review request body is too large");
             return;

@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * decoded path rather than only to the raw request URI.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class ReviewBodyLimitHttpTest {
+class ReviewBodyLimitHttpTest extends com.hermeschesscoach.AuthenticatedBackendTest {
     private static final String OVERSIZED =
             "{\"pgn\":\"*\",\"padding\":\"" + "x".repeat(65536) + "\"}";
 
@@ -40,6 +40,7 @@ class ReviewBodyLimitHttpTest {
     @Test
     void chunkedOversizedBodyIsRejectedOnEncodedPath() throws Exception {
         HttpRequest request = HttpRequest.newBuilder(uri("/api/reviews/%61nalyze"))
+                .header("Authorization", bearer("alice"))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofInputStream(
                         () -> new ByteArrayInputStream(OVERSIZED.getBytes(StandardCharsets.UTF_8))))
@@ -58,6 +59,7 @@ class ReviewBodyLimitHttpTest {
 
     private HttpResponse<String> post(String path, String body) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(uri(path))
+                .header("Authorization", bearer("alice"))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();

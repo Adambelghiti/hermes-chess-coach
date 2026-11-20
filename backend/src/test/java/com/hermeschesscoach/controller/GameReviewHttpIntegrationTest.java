@@ -31,7 +31,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-class GameReviewHttpIntegrationTest {
+@org.springframework.security.test.context.support.WithMockUser("alice")
+class GameReviewHttpIntegrationTest extends com.hermeschesscoach.AuthenticatedBackendTest {
 
     private static final String PGN = """
             [Event "HTTP regression"]

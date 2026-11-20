@@ -3,6 +3,9 @@ package com.hermeschesscoach.service;
 import com.hermeschesscoach.dto.*;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.stereotype.Service;
 import org.springframework.web.context.request.async.DeferredResult;
 
@@ -24,22 +27,26 @@ public class ReviewJobService implements AutoCloseable {
     private final long deadlineMillis;
     private final long retentionNanos;
     private final int maxJobs;
+    private final int maxPerCaller;
     private boolean closed;
 
+    @Autowired
     public ReviewJobService(GameReviewService review,
             @Value("${review.jobs.workers:2}") int concurrency,
             @Value("${review.jobs.queue-capacity:8}") int queueCapacity,
             @Value("${review.jobs.deadline-millis:120000}") long deadlineMillis,
             @Value("${review.jobs.max-retained:100}") int maxJobs,
-            @Value("${review.jobs.retention-millis:600000}") long retentionMillis) {
+            @Value("${review.jobs.retention-millis:600000}") long retentionMillis,
+            @Value("${review.jobs.max-active-per-caller:2}") int maxPerCaller) {
         if (concurrency < 1 || queueCapacity < 1 || deadlineMillis < 1
-                || maxJobs < 1 || retentionMillis < 1) {
+                || maxJobs < 1 || retentionMillis < 1 || maxPerCaller < 1) {
             throw new IllegalArgumentException("Review job limits must be positive");
         }
         this.review = review;
         this.deadlineMillis = deadlineMillis;
         this.retentionNanos = TimeUnit.MILLISECONDS.toNanos(retentionMillis);
         this.maxJobs = maxJobs;
+        this.maxPerCaller = maxPerCaller;
         workers = new ThreadPoolExecutor(concurrency, concurrency, 0, TimeUnit.MILLISECONDS,
                 new ArrayBlockingQueue<>(queueCapacity), Thread.ofPlatform().name("review-worker-", 0).factory(),
                 new ThreadPoolExecutor.AbortPolicy());
@@ -49,18 +56,29 @@ public class ReviewJobService implements AutoCloseable {
                 Math.min(retentionMillis, 60000), TimeUnit.MILLISECONDS);
     }
 
+    /** Trusted in-process constructor; HTTP uses the configured per-caller quota. */
+    public ReviewJobService(GameReviewService review, int concurrency, int queueCapacity,
+            long deadlineMillis, int maxJobs, long retentionMillis) {
+        this(review, concurrency, queueCapacity, deadlineMillis, maxJobs, retentionMillis, Integer.MAX_VALUE);
+    }
+
     public ReviewJobResponse submit(GameReviewRequest request) {
+        return submit(request, System.nanoTime());
+    }
+
+    public ReviewJobResponse submit(GameReviewRequest request, long startedNanos) {
         int depth = ReviewRequestValidation.depth(request);
         Job job;
         ReviewJobResponse response;
         synchronized (this) {
             purge();
             if (closed) throw failure(503, "REVIEW_UNAVAILABLE", "Review jobs are unavailable");
+            checkCallerQuota();
             // Retention pressure is resolved by evicting a terminal record. Only
             // retained work counts: synchronous reviews are active but never stored.
             if (jobs.size() >= maxJobs && !hasTerminalJob())
                 throw failure(503, "REVIEW_JOB_CAPACITY", "Review job retention capacity reached");
-            job = new Job(deadlineMillis);
+            job = new Job(deadlineMillis, startedNanos);
             job.task = new FutureTask<>(() -> { run(job, request.pgn(), depth); return null; });
             jobs.put(job.id, job);
             enqueue(job);
@@ -85,6 +103,7 @@ public class ReviewJobService implements AutoCloseable {
         Job job = new Job(deadlineMillis, startedNanos);
         synchronized (this) {
             if (closed) throw failure(503, "REVIEW_UNAVAILABLE", "Review jobs are unavailable");
+            checkCallerQuota();
             job.response = new DeferredResult<>(job.remainingMillis());
             job.response.onTimeout(() -> timeout(job));
             job.response.onError(error -> disconnect(job));
@@ -255,8 +274,24 @@ public class ReviewJobService implements AutoCloseable {
         purge();
         Job job = jobs.get(id);
         if (job == null) throw failure(404, "JOB_NOT_FOUND", "Review job was not found");
+        if (!job.owner.equals(caller())) throw failure(403, "JOB_FORBIDDEN", "Review job belongs to another caller");
         expire(job);
         return job;
+    }
+
+    private void checkCallerQuota() {
+        String owner = caller();
+        if (active.stream().filter(job -> job.owner.equals(owner)).count() >= maxPerCaller)
+            throw failure(429, "CALLER_JOB_QUOTA", "Caller active review quota exceeded");
+    }
+
+    private static String caller() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        // Reserved identity for trusted direct Java callers/tests; never reachable through secured HTTP.
+        if (auth == null) return "@internal";
+        if (!auth.isAuthenticated() || auth instanceof AnonymousAuthenticationToken)
+            throw new ReviewJobException(new ReviewErrorResponse(401, "UNAUTHORIZED", "Authentication required"));
+        return auth.getName();
     }
 
     private synchronized void purge() {
@@ -316,6 +351,7 @@ public class ReviewJobService implements AutoCloseable {
     }
 
     private static final class Job {
+        final String owner = caller();
         final String id = UUID.randomUUID().toString();
         final Instant submittedAt = Instant.now();
         final Instant deadlineAt;

@@ -19,7 +19,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-class ReviewBodyLimitTest {
+@org.springframework.security.test.context.support.WithMockUser("alice")
+class ReviewBodyLimitTest extends com.hermeschesscoach.AuthenticatedBackendTest {
     @Autowired MockMvc mvc;
 
     @ParameterizedTest
@@ -34,11 +35,11 @@ class ReviewBodyLimitTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"/api/reviews/analyze;jsessionid=abc", "/api/reviews/./analyze"})
-    void enforcesLimitOnPathsSpringStillRoutesToTheReviewHandlers(String path) throws Exception {
+    void rejectsAmbiguousPathsBeforeReadingTheBody(String path) throws Exception {
         mvc.perform(post(path).contentType("application/json")
                         .content("{\"pgn\":\"*\",\"padding\":\"" + "x".repeat(65536) + "\"}"))
-                .andExpect(status().isPayloadTooLarge())
-                .andExpect(jsonPath("$.code").value("REVIEW_BODY_TOO_LARGE"));
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
     }
 
     @Test

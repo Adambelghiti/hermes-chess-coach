@@ -7,6 +7,7 @@ import com.hermeschesscoach.service.ReviewJobService;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import jakarta.servlet.http.HttpServletRequest;
 
 import java.net.URI;
 
@@ -20,8 +21,9 @@ public class ReviewJobController {
     }
 
     @PostMapping
-    public ResponseEntity<ReviewJobResponse> submit(@RequestBody(required = false) GameReviewRequest request) {
-        ReviewJobResponse job = jobs.submit(request);
+    public ResponseEntity<ReviewJobResponse> submit(@RequestBody(required = false) GameReviewRequest request, HttpServletRequest http) {
+        Long started = (Long) http.getAttribute(ReviewBodyLimitFilter.STARTED_NANOS);
+        ReviewJobResponse job = jobs.submit(request, started == null ? System.nanoTime() : started);
         return ResponseEntity.accepted().location(URI.create("/api/reviews/jobs/" + job.id()))
                 .cacheControl(CacheControl.noStore()).body(job);
     }
