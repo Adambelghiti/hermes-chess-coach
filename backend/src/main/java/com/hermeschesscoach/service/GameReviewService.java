@@ -17,17 +17,20 @@ public class GameReviewService {
     private final StockfishService stockfishService;
     private final GameAnalysisService gameAnalysisService;
     private final AdvancedMoveAnalysisService advancedMoveAnalysisService;
+    private final GameStatisticsService gameStatisticsService;
 
     public GameReviewService(
             PgnParsingService pgnParsingService,
             StockfishService stockfishService,
             GameAnalysisService gameAnalysisService,
-            AdvancedMoveAnalysisService advancedMoveAnalysisService) {
+            AdvancedMoveAnalysisService advancedMoveAnalysisService,
+            GameStatisticsService gameStatisticsService) {
 
         this.pgnParsingService = pgnParsingService;
         this.stockfishService = stockfishService;
         this.gameAnalysisService = gameAnalysisService;
         this.advancedMoveAnalysisService = advancedMoveAnalysisService;
+        this.gameStatisticsService = gameStatisticsService;
     }
 
     public GameAnalysisResponse analyzeGame(
@@ -48,7 +51,8 @@ public class GameReviewService {
             return new GameAnalysisResponse(
                     0,
                     List.copyOf(positions),
-                    List.of()
+                    List.of(),
+                    gameStatisticsService.summarize(List.of())
             );
         }
 
@@ -73,6 +77,13 @@ public class GameReviewService {
         // Analyze and classify every played move.
         for (int i = 0; i < playedMoves.size(); i++) {
 
+            // Keep the played move, but do not invent a loss or classification
+            // when either position has no usable engine score.
+            if (!hasScore(evaluations.get(i)) || !hasScore(evaluations.get(i + 1))) {
+                moves.add(new AnalyzedMoveResponse(playedMoves.get(i), null));
+                continue;
+            }
+
             MoveAnalysisResponse analysis =
                     gameAnalysisService.analyzeEvaluations(
                             evaluations.get(i),
@@ -92,7 +103,13 @@ public class GameReviewService {
         return new GameAnalysisResponse(
                 moves.size(),
                 List.copyOf(positions),
-                List.copyOf(moves)
+                List.copyOf(moves),
+                gameStatisticsService.summarize(moves)
         );
+    }
+
+    private boolean hasScore(StockfishEvaluationResponse evaluation) {
+        return evaluation != null
+                && (evaluation.centipawns() != null || evaluation.mateIn() != null);
     }
 }

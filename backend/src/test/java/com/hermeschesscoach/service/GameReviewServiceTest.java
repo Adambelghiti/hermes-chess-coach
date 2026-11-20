@@ -51,7 +51,8 @@ class GameReviewServiceTest {
                         pgnParsingService,
                         stockfishService,
                         gameAnalysisService,
-                        advancedMoveAnalysisService
+                        advancedMoveAnalysisService,
+                        new GameStatisticsService()
                 );
 
         String pgn = "sample-pgn";
@@ -94,6 +95,14 @@ class GameReviewServiceTest {
         assertEquals(2, result.moveCount());
         assertEquals(3, result.positions().size());
         assertEquals(2, result.moves().size());
+        assertEquals(1, result.statistics().white().moveCount());
+        assertEquals(1, result.statistics().black().moveCount());
+        assertEquals(170.0, result.statistics().white().averageCentipawnLoss());
+        assertEquals(20.0, result.statistics().black().averageCentipawnLoss());
+        assertEquals(1, result.statistics().white().classificationCounts().get(MoveClassification.MISTAKE));
+        assertEquals(1, result.statistics().black().classificationCounts().get(MoveClassification.BEST));
+        assertEquals(result.moves().getFirst().analysis().expectedPointsLoss(),
+                result.statistics().white().averageExpectedPointsLoss());
 
         assertEquals(
                 MoveClassification.MISTAKE,
@@ -131,5 +140,57 @@ class GameReviewServiceTest {
 
         verify(stockfishService, never())
                 .evaluateMultiPv(anyString(), anyInt(), anyInt());
+    }
+    @Test
+    void shouldReturnEmptyStatisticsWithoutEvaluatingEmptyGame() throws Exception {
+        PgnParsingService parser = mock(PgnParsingService.class);
+        StockfishService engine = mock(StockfishService.class);
+        when(parser.getPlayedMoves("empty")).thenReturn(List.of());
+        when(parser.getPositionHistory("empty")).thenReturn(List.of("initial"));
+        GameReviewService service = new GameReviewService(parser, engine,
+                mock(GameAnalysisService.class), mock(AdvancedMoveAnalysisService.class),
+                new GameStatisticsService());
+
+        GameAnalysisResponse result = service.analyzeGame("empty", 10);
+
+        assertEquals(0, result.moveCount());
+        assertEquals(List.of("initial"), result.positions());
+        assertTrue(result.moves().isEmpty());
+        assertEquals(0, result.statistics().white().moveCount());
+        assertEquals(0, result.statistics().black().moveCount());
+        assertNull(result.statistics().white().averageCentipawnLoss());
+        assertNull(result.statistics().black().averageExpectedPointsLoss());
+        verifyNoInteractions(engine);
+    }
+
+    @Test
+    void shouldKeepMovesWithMissingEvaluationsWithoutInventingLosses() throws Exception {
+        PgnParsingService parser = mock(PgnParsingService.class);
+        StockfishService engine = mock(StockfishService.class);
+        AdvancedMoveAnalysisService advanced = mock(AdvancedMoveAnalysisService.class);
+        when(parser.getPlayedMoves("missing")).thenReturn(List.of(
+                new PlayedMove(1, 1, "WHITE", "Alice", 1500, "e2e4", "e4", "f0", "f1"),
+                new PlayedMove(2, 1, "BLACK", "Bob", 1600, "e7e5", "e5", "f1", "f2"),
+                new PlayedMove(3, 2, "WHITE", "Alice", 1500, "g1f3", "Nf3", "f2", "f3")
+        ));
+        when(engine.evaluate("f0", 10)).thenReturn(new StockfishEvaluationResponse("e2e4", 0, null, 10));
+        // f1 is a null engine response; f2 has neither a cp nor a mate score.
+        when(engine.evaluate("f2", 10)).thenReturn(new StockfishEvaluationResponse(null, null, null, 10));
+        when(engine.evaluate("f3", 10)).thenReturn(new StockfishEvaluationResponse(null, 0, null, 10));
+        GameReviewService service = new GameReviewService(parser, engine,
+                new GameAnalysisService(engine, new MoveAnalysisService(), new ExpectedPointsService()),
+                advanced, new GameStatisticsService());
+
+        GameAnalysisResponse result = service.analyzeGame("missing", 10);
+
+        assertEquals(3, result.moveCount());
+        assertEquals(4, result.positions().size());
+        assertTrue(result.moves().stream().allMatch(move -> move.analysis() == null));
+        assertEquals(2, result.statistics().white().moveCount());
+        assertEquals(1, result.statistics().black().moveCount());
+        assertNull(result.statistics().white().averageCentipawnLoss());
+        assertNull(result.statistics().black().averageExpectedPointsLoss());
+        assertEquals(0, result.statistics().white().expectedPointsLossCount());
+        verifyNoInteractions(advanced);
     }
 }
