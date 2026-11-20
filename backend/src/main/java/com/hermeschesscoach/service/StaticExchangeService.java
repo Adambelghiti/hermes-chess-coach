@@ -17,7 +17,9 @@ public class StaticExchangeService {
         this.materialService = materialService;
     }
 
-    public int evaluateExchange(String fen, Square target) {
+    public int evaluateExchange(String fen, Square target) throws InterruptedException {
+
+        ReviewExecution.checkpoint();
 
         Board board = new Board();
         board.loadFromFen(fen);
@@ -36,7 +38,9 @@ public class StaticExchangeService {
         );
     }
 
-    private int bestCaptureGain(Board board, Square target) {
+    private int bestCaptureGain(Board board, Square target) throws InterruptedException {
+
+        ReviewExecution.checkpoint();
 
         Piece capturedPiece = board.getPiece(target);
 
@@ -48,6 +52,8 @@ public class StaticExchangeService {
 
         // Examine every legal capture on the target square.
         for (Move move : board.legalMoves()) {
+
+            ReviewExecution.checkpoint();
 
             if (move.getTo() != target) {
                 continue;

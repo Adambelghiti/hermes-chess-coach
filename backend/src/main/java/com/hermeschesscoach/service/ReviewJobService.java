@@ -8,6 +8,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.stereotype.Service;
 import org.springframework.web.context.request.async.DeferredResult;
+import io.micrometer.core.instrument.MeterRegistry;
 
 import java.time.Instant;
 import java.util.HashSet;
@@ -29,6 +30,19 @@ public class ReviewJobService implements AutoCloseable {
     private final int maxJobs;
     private final int maxPerCaller;
     private boolean closed;
+    private volatile MeterRegistry metrics;
+
+    @Autowired
+    public void observe(MeterRegistry registry) {
+        metrics = registry;
+        registry.gauge("hermes.review.active", this, ReviewJobService::activeCount);
+        registry.gauge("hermes.review.retained", this, ReviewJobService::retainedCount);
+        registry.gauge("hermes.review.queued", workers, pool -> pool.getQueue().size());
+        registry.gauge("hermes.review.running", workers, ThreadPoolExecutor::getActiveCount);
+    }
+
+    private synchronized int activeCount() { return active.size(); }
+    private synchronized int retainedCount() { return jobs.size(); }
 
     @Autowired
     public ReviewJobService(GameReviewService review,
@@ -245,6 +259,8 @@ public class ReviewJobService implements AutoCloseable {
         job.error = error;
         job.finishedAt = Instant.now();
         job.finishedNanos = System.nanoTime();
+        if (metrics != null) metrics.timer("hermes.review.duration", "state", state.name())
+                .record(Math.max(0, job.finishedNanos - job.arrivalNanos), TimeUnit.NANOSECONDS);
         if (job.timeout != null) job.timeout.cancel(false);
         active.remove(job);
     }
@@ -327,6 +343,7 @@ public class ReviewJobService implements AutoCloseable {
     }
 
     private ReviewJobException failure(int status, String code, String message) {
+        if (metrics != null && (status == 429 || status == 503)) metrics.counter("hermes.review.rejected", "code", code).increment();
         return new ReviewJobException(new ReviewErrorResponse(status, code, message));
     }
 
@@ -356,6 +373,7 @@ public class ReviewJobService implements AutoCloseable {
         final Instant submittedAt = Instant.now();
         final Instant deadlineAt;
         final long deadlineNanos;
+        final long arrivalNanos;
         final ReviewExecution execution = new ReviewExecution();
         ReviewJobState state = ReviewJobState.QUEUED;
         Instant startedAt;
@@ -374,6 +392,7 @@ public class ReviewJobService implements AutoCloseable {
         }
 
         Job(long deadlineMillis, long startedNanos) {
+            arrivalNanos = startedNanos;
             deadlineNanos = startedNanos + TimeUnit.MILLISECONDS.toNanos(deadlineMillis);
             deadlineAt = submittedAt.plusNanos(Math.max(0, deadlineNanos - System.nanoTime()));
         }

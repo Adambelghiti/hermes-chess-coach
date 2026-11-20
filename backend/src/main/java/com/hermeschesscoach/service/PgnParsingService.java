@@ -10,6 +10,8 @@ import com.github.bhlangonijr.chesslib.game.Game;
 import com.github.bhlangonijr.chesslib.pgn.GameLoader;
 import com.hermeschesscoach.dto.PgnAnalysisResponse;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -20,10 +22,18 @@ import java.util.regex.Pattern;
 @Service
 public class PgnParsingService {
     private final ChessPositionService chessPositionService;
+    private final int maxPlies;
 
     // Receive ChessPositionService through constructor injection.
     public PgnParsingService(ChessPositionService chessPositionService) {
+        this(chessPositionService, 512);
+    }
+
+    @Autowired
+    public PgnParsingService(ChessPositionService chessPositionService, @Value("${review.max-plies:512}") int maxPlies) {
+        if (maxPlies < 1 || maxPlies > 2048) throw new IllegalArgumentException("Review ply budget must be 1–2048");
         this.chessPositionService = chessPositionService;
+        this.maxPlies = maxPlies;
     }
 
     public PgnAnalysisResponse parse(String pgn) throws Exception {
@@ -86,6 +96,7 @@ public class PgnParsingService {
         game.loadMoveText();
 
         MoveList moves = game.getHalfMoves();
+        if (moves.size() > maxPlies) throw new IllegalArgumentException("Review history exceeds ply budget");
 
         validateReviewStartFen(moves.getStartFen());
         String[] sanMoves = moves.toSanArray();

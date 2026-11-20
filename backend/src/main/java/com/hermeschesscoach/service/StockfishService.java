@@ -25,6 +25,7 @@ import java.util.concurrent.locks.ReentrantLock;
 
 import java.io.*;
 import java.util.concurrent.TimeUnit;
+import io.micrometer.core.instrument.MeterRegistry;
 
 @Service
 public class StockfishService {
@@ -32,6 +33,8 @@ public class StockfishService {
     private final String stockfishPath;
     private final long timeoutMillis;
     private final Semaphore processPermits;
+    private final int processLimit;
+    private volatile MeterRegistry metrics;
     private final int cacheCapacity;
     private final long cacheTtlNanos;
     private final Map<EvaluationKey, CacheEntry> cache = new LinkedHashMap<>(16, 0.75f, true);
@@ -57,9 +60,25 @@ public class StockfishService {
         this.stockfishPath = stockfishPath;
         this.timeoutMillis = timeoutMillis;
         this.processPermits = new Semaphore(maxProcesses, true);
+        this.processLimit = maxProcesses;
         this.cacheCapacity = cacheCapacity;
         this.cacheTtlNanos = TimeUnit.MILLISECONDS.toNanos(cacheTtlMillis);
         Arrays.setAll(evaluationLocks, index -> new ReentrantLock());
+    }
+
+    @Autowired
+    public void observe(MeterRegistry registry) {
+        metrics = registry;
+        registry.gauge("hermes.engine.slots.busy", this, engine -> engine.processLimit - engine.processPermits.availablePermits());
+        registry.gauge("hermes.engine.cache.entries", this, StockfishService::cacheSize);
+    }
+
+    private int cacheSize() { synchronized (cache) { return cache.size(); } }
+
+    /** Cheap UCI startup/readiness handshake, using the same permits, watchdog and cleanup as analysis. */
+    public boolean checkReady(long budgetMillis) throws IOException, InterruptedException {
+        if (budgetMillis < 100 || budgetMillis > 5000) throw new IllegalArgumentException("Probe budget must be 100–5000 ms");
+        return runEngine(null, 0, 0, List.of(), budgetMillis, reader -> true);
     }
 
     protected Process startEngine() throws IOException {
@@ -384,13 +403,22 @@ public class StockfishService {
 
     private <T> T runEngine(String fen, int depth, int variations, List<String> roots, EngineReader<T> read)
             throws IOException, InterruptedException {
+        return runEngine(fen, depth, variations, roots, timeoutMillis, read);
+    }
+
+    private <T> T runEngine(String fen, int depth, int variations, List<String> roots, long budgetMillis, EngineReader<T> read)
+            throws IOException, InterruptedException {
         ReviewExecution.checkpoint();
-        if (!processPermits.tryAcquire(timeoutMillis, TimeUnit.MILLISECONDS)) {
+        long began = System.nanoTime();
+        if (!processPermits.tryAcquire(budgetMillis, TimeUnit.MILLISECONDS)) {
             throw new EngineTimeoutException(null);
         }
+        Process ownedProcess = null;
         try {
             ReviewExecution.checkpoint();
             Process process = startEngine();
+            ownedProcess = process;
+            if (metrics != null) metrics.counter("hermes.engine.process.starts").increment();
             AtomicBoolean timedOut = new AtomicBoolean();
             ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
             ScheduledFuture<?> timeout = null;
@@ -399,19 +427,23 @@ public class StockfishService {
                 timeout = scheduler.schedule(() -> {
                     timedOut.set(true);
                     process.destroyForcibly();
-                }, timeoutMillis, TimeUnit.MILLISECONDS);
+                }, budgetMillis, TimeUnit.MILLISECONDS);
                 try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(process.getOutputStream()));
                      BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
                     sendCommand(writer, "uci");
                     readUntil(reader, "uciok");
+                    sendCommand(writer, "setoption name Threads value 1");
+                    sendCommand(writer, "setoption name Hash value 16");
                     if (variations > 0) sendCommand(writer, "setoption name MultiPV value " + variations);
                     sendCommand(writer, "isready");
                     readUntil(reader, "readyok");
                     ReviewExecution.checkpoint();
-                    sendCommand(writer, "position fen " + fen);
-                    // Stockfish requires searchmoves to be the final go option.
-                    sendCommand(writer, "go depth " + depth
-                            + (roots.isEmpty() ? "" : " searchmoves " + String.join(" ", roots)));
+                    if (depth > 0) {
+                        sendCommand(writer, "position fen " + fen);
+                        // Stockfish requires searchmoves to be the final go option.
+                        sendCommand(writer, "go depth " + depth
+                                + (roots.isEmpty() ? "" : " searchmoves " + String.join(" ", roots)));
+                    }
                     T result = read.read(reader);
                     ReviewExecution.checkpoint();
                     sendCommand(writer, "quit");
@@ -430,7 +462,16 @@ public class StockfishService {
                 cleanupProcess(process);
             }
         } finally {
-            processPermits.release();
+            // Fail closed if the OS could not reap a native process. Reusing
+            // its slot would allow subsequent calls to exceed the process cap.
+            if (ownedProcess == null || !ownedProcess.isAlive()) processPermits.release();
+            else {
+                if (metrics != null) metrics.counter("hermes.engine.process.unreaped").increment();
+                org.slf4j.LoggerFactory.getLogger(StockfishService.class).error("Engine cleanup failed; slot quarantined until restart");
+            }
+            if (metrics != null) metrics.timer("hermes.engine.duration", "mode", depth == 0 ? "probe"
+                    : variations == 0 ? "single" : roots.isEmpty() ? "multipv" : "targeted")
+                    .record(System.nanoTime() - began, TimeUnit.NANOSECONDS);
         }
     }
 
@@ -464,10 +505,12 @@ public class StockfishService {
             synchronized (cache) {
                 CacheEntry entry = cache.get(key);
                 if (entry != null && System.nanoTime() - entry.createdNanos < cacheTtlNanos) {
+                    if (metrics != null) metrics.counter("hermes.engine.cache.access", "outcome", "hit").increment();
                     return (T) entry.value;
                 }
                 cache.remove(key);
             }
+            if (metrics != null) metrics.counter("hermes.engine.cache.access", "outcome", "miss").increment();
             T result = call.run();
             ReviewExecution.checkpoint();
             if (cacheCapacity > 0 && cacheable(result, key.depth)) {

@@ -13,6 +13,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /** Bounds JSON bytes before Jackson allocation, including requests without Content-Length. */
 @Component
@@ -21,6 +23,10 @@ public class ReviewBodyLimitFilter extends OncePerRequestFilter {
     private static final Set<String> REVIEW_PATHS = Set.of("/api/reviews/analyze", "/api/reviews/jobs");
     private final int maxBytes;
     private final Semaphore readers;
+    private volatile MeterRegistry metrics;
+
+    @Autowired(required = false)
+    public void observe(MeterRegistry registry) { metrics = registry; }
 
     public ReviewBodyLimitFilter(@Value("${review.http.max-body-bytes:65536}") int maxBytes,
                                 @Value("${review.http.body-readers:16}") int readers) {
@@ -108,6 +114,7 @@ public class ReviewBodyLimitFilter extends OncePerRequestFilter {
     }
 
     private void reject(HttpServletResponse response, int status, String code, String message) throws IOException {
+        if (metrics != null) metrics.counter("hermes.http.body.rejected", "code", code).increment();
         response.setStatus(status);
         response.setContentType("application/json");
         response.setHeader("Cache-Control", "no-store");
