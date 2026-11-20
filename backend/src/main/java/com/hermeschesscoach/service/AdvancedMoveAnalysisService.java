@@ -30,29 +30,28 @@ public class AdvancedMoveAnalysisService {
             int depth)
             throws IOException, InterruptedException {
 
-        // Skip moves that cannot qualify as brilliant.
+        // Preserve the original analysis for brilliant detection.
         if (analysis.expectedPointsLoss() > 0.02
                 || analysis.afterExpectedPoints() < 0.45) {
 
-            return new AnalyzedMoveResponse(move, analysis);
+            return createResult(move, analysis, null);
         }
 
-        // Detect potential material sacrifices.
         List<SacrificeCandidate> candidates =
                 sacrificeService.detectSacrifices(move);
 
         if (candidates.isEmpty()) {
-            return new AnalyzedMoveResponse(move, analysis);
+            return createResult(move, analysis, null);
         }
 
         boolean hasPieceSacrifice = candidates.stream()
-                .anyMatch(candidate -> candidate.pieceValue() >= 300);
+                .anyMatch(candidate ->
+                        candidate.pieceValue() >= 300);
 
         if (!hasPieceSacrifice) {
-            return new AnalyzedMoveResponse(move, analysis);
+            return createResult(move, analysis, null);
         }
 
-        // Retrieve alternative moves only when necessary.
         MultiPvResponse alternatives =
                 stockfishService.evaluateMultiPv(
                         move.beforeFen(),
@@ -60,7 +59,8 @@ public class AdvancedMoveAnalysisService {
                         3
                 );
 
-        // Apply brilliant move classification rules.
+        // Use the original analysis so existing Mockito
+        // stubs and brilliant evaluation remain consistent.
         BrilliantMoveResponse brilliant =
                 brilliantMoveService.evaluateBrilliantMove(
                         move,
@@ -69,18 +69,69 @@ public class AdvancedMoveAnalysisService {
                         alternatives
                 );
 
-        // Upgrade the move classification.
         if (brilliant.brilliant()) {
-
-            analysis = analysis.withClassification(
-                    MoveClassification.BRILLIANT
+            return new AnalyzedMoveResponse(
+                    move,
+                    analysis.withClassification(
+                            MoveClassification.BRILLIANT
+                    ),
+                    brilliant
             );
         }
 
+        return createResult(move, analysis, brilliant);
+    }
+
+    private AnalyzedMoveResponse createResult(
+            PlayedMove move,
+            MoveAnalysisResponse analysis,
+            BrilliantMoveResponse brilliant) {
+
+        MoveAnalysisResponse normalized =
+                normalizeBestClassification(move, analysis);
+
         return new AnalyzedMoveResponse(
                 move,
-                analysis,
+                normalized,
                 brilliant
         );
+    }
+
+    private MoveAnalysisResponse normalizeBestClassification(
+            PlayedMove move,
+            MoveAnalysisResponse analysis) {
+
+        String engineBestMove = analysis.bestMove();
+        String playedMove = move.uci();
+
+        boolean matchesEngine =
+                engineBestMove != null
+                        && playedMove != null
+                        && engineBestMove.equalsIgnoreCase(playedMove);
+
+        // A move cannot be BEST based solely on zero
+        // expected-points loss when the engine differs.
+        if (analysis.classification() == MoveClassification.BEST
+                && !matchesEngine) {
+
+            return analysis.withClassification(
+                    MoveClassification.EXCELLENT
+            );
+        }
+
+        // Promote only high-quality moves.
+        // Never override MISTAKE, BLUNDER or other categories.
+        if (analysis.classification() == MoveClassification.EXCELLENT
+                && matchesEngine
+                && analysis.centipawnLoss() != null
+                && analysis.centipawnLoss() <= 20
+                && analysis.expectedPointsLoss() <= 0.02) {
+
+            return analysis.withClassification(
+                    MoveClassification.BEST
+            );
+        }
+
+        return analysis;
     }
 }

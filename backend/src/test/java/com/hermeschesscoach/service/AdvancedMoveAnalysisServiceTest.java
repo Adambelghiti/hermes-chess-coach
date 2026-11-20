@@ -1,3 +1,4 @@
+
 package com.hermeschesscoach.service;
 
 import com.hermeschesscoach.dto.*;
@@ -94,8 +95,15 @@ class AdvancedMoveAnalysisServiceTest {
                 result.analysis().classification()
         );
 
+        assertNotNull(result.brilliantDetails());
         assertTrue(result.brilliantDetails().brilliant());
 
+        assertEquals(
+                300,
+                result.brilliantDetails().sacrificeValue()
+        );
+
+        // Original analysis must remain unchanged.
         assertEquals(
                 MoveClassification.EXCELLENT,
                 analysis.classification()
@@ -104,6 +112,10 @@ class AdvancedMoveAnalysisServiceTest {
         assertEquals(
                 analysis.centipawnLoss(),
                 result.analysis().centipawnLoss()
+        );
+
+        verify(brilliantMoveService).evaluateBrilliantMove(
+                move, analysis, candidates, alternatives
         );
     }
 
@@ -116,8 +128,9 @@ class AdvancedMoveAnalysisServiceTest {
         AnalyzedMoveResponse result =
                 service.analyzeAdvancedMove(move, analysis, 10);
 
+        // The played move matches the engine's preferred move.
         assertEquals(
-                MoveClassification.EXCELLENT,
+                MoveClassification.BEST,
                 result.analysis().classification()
         );
 
@@ -137,19 +150,28 @@ class AdvancedMoveAnalysisServiceTest {
 
         MoveAnalysisResponse blunder =
                 new MoveAnalysisResponse(
-                        "f3e5", 50, 500,
-                        null, null, 550,
-                        0.53, 0.22, 0.31,
+                        "f3e5",
+                        50,
+                        500,
+                        null,
+                        null,
+                        550,
+                        0.53,
+                        0.22,
+                        0.31,
                         MoveClassification.BLUNDER
                 );
 
         AnalyzedMoveResponse result =
                 service.analyzeAdvancedMove(move, blunder, 10);
 
+        // Matching the engine's move must not override a blunder.
         assertEquals(
                 MoveClassification.BLUNDER,
                 result.analysis().classification()
         );
+
+        assertNull(result.brilliantDetails());
 
         verifyNoInteractions(
                 sacrificeService,
@@ -180,12 +202,162 @@ class AdvancedMoveAnalysisServiceTest {
         AnalyzedMoveResponse result =
                 service.analyzeAdvancedMove(move, analysis, 10);
 
+        // Rejected brilliant, but still the engine's best move.
+        assertEquals(
+                MoveClassification.BEST,
+                result.analysis().classification()
+        );
+
+        assertNotNull(result.brilliantDetails());
+        assertFalse(result.brilliantDetails().brilliant());
+
+        assertEquals(
+                300,
+                result.brilliantDetails().sacrificeValue()
+        );
+
+        verify(brilliantMoveService).evaluateBrilliantMove(
+                move, analysis, candidates, alternatives
+        );
+    }
+
+    @Test
+    void shouldClassifyEngineTopMoveAsBest() throws Exception {
+
+        MoveAnalysisResponse topMoveAnalysis =
+                new MoveAnalysisResponse(
+                        move.uci(),
+                        50,
+                        -50,
+                        null,
+                        null,
+                        0,
+                        0.53,
+                        0.52,
+                        0.01,
+                        MoveClassification.EXCELLENT
+                );
+
+        when(sacrificeService.detectSacrifices(move))
+                .thenReturn(List.of());
+
+        AnalyzedMoveResponse result =
+                service.analyzeAdvancedMove(
+                        move, topMoveAnalysis, 10
+                );
+
+        assertEquals(
+                MoveClassification.BEST,
+                result.analysis().classification()
+        );
+
+        assertEquals(
+                topMoveAnalysis.expectedPointsLoss(),
+                result.analysis().expectedPointsLoss()
+        );
+
+        assertNull(result.brilliantDetails());
+    }
+
+    @Test
+    void shouldRejectFalseBestClassification() throws Exception {
+
+        MoveAnalysisResponse falseBest =
+                new MoveAnalysisResponse(
+                        "f3g5",
+                        50,
+                        -50,
+                        null,
+                        null,
+                        0,
+                        0.53,
+                        0.52,
+                        0.01,
+                        MoveClassification.BEST
+                );
+
+        when(sacrificeService.detectSacrifices(move))
+                .thenReturn(List.of());
+
+        AnalyzedMoveResponse result =
+                service.analyzeAdvancedMove(
+                        move, falseBest, 10
+                );
+
+        // Played move f3e5 differs from engine move f3g5.
         assertEquals(
                 MoveClassification.EXCELLENT,
                 result.analysis().classification()
         );
 
-        assertFalse(result.brilliantDetails().brilliant());
-        assertEquals(300, result.brilliantDetails().sacrificeValue());
+        assertNull(result.brilliantDetails());
+    }
+
+    @Test
+    void shouldPreserveMistakeEvenWhenEngineMoveMatches()
+            throws Exception {
+
+        MoveAnalysisResponse mistake =
+                new MoveAnalysisResponse(
+                        move.uci(),
+                        100,
+                        200,
+                        null,
+                        null,
+                        300,
+                        0.56,
+                        0.30,
+                        0.26,
+                        MoveClassification.MISTAKE
+                );
+
+        AnalyzedMoveResponse result =
+                service.analyzeAdvancedMove(move, mistake, 10);
+
+        assertEquals(
+                MoveClassification.MISTAKE,
+                result.analysis().classification()
+        );
+
+        verifyNoInteractions(
+                sacrificeService,
+                stockfishService,
+                brilliantMoveService
+        );
+    }
+
+    @Test
+    void shouldNotUpgradeExcellentMoveWithHighCentipawnLoss()
+            throws Exception {
+
+        MoveAnalysisResponse highLoss =
+                new MoveAnalysisResponse(
+                        move.uci(),
+                        50,
+                        -50,
+                        null,
+                        null,
+                        75,
+                        0.53,
+                        0.52,
+                        0.01,
+                        MoveClassification.EXCELLENT
+                );
+
+        when(sacrificeService.detectSacrifices(move))
+                .thenReturn(List.of());
+
+        AnalyzedMoveResponse result =
+                service.analyzeAdvancedMove(move, highLoss, 10);
+
+        assertEquals(
+                MoveClassification.EXCELLENT,
+                result.analysis().classification()
+        );
+
+        verify(stockfishService, never())
+                .evaluateMultiPv(
+                        anyString(), anyInt(), anyInt()
+                );
     }
 }

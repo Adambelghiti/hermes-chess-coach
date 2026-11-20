@@ -111,7 +111,7 @@ class GameReviewServiceTest {
         );
 
         assertEquals(
-                MoveClassification.EXCELLENT,
+                MoveClassification.BEST,
                 result.moves().getLast().analysis().classification()
         );
 
