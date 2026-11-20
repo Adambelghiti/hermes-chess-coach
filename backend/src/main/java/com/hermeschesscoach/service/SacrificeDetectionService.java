@@ -5,6 +5,7 @@ import com.github.bhlangonijr.chesslib.Piece;
 import com.github.bhlangonijr.chesslib.Side;
 import com.github.bhlangonijr.chesslib.Square;
 import com.hermeschesscoach.dto.PlayedMove;
+import com.hermeschesscoach.dto.RetainedOfferEvidence;
 import com.hermeschesscoach.dto.SacrificeCandidate;
 import org.springframework.stereotype.Service;
 
@@ -26,7 +27,9 @@ public class SacrificeDetectionService {
     }
 
     public List<SacrificeCandidate> detectSacrifices(
-            PlayedMove move) {
+            PlayedMove move) throws InterruptedException {
+
+        ReviewExecution.checkpoint();
 
         Board afterBoard = new Board();
         afterBoard.loadFromFen(move.afterFen());
@@ -46,9 +49,12 @@ public class SacrificeDetectionService {
 
         List<SacrificeCandidate> candidates =
                 new ArrayList<>();
+        RetainedOfferSearch retainedOffers = null;
 
         // Inspect every remaining piece of the player.
         for (Square square : Square.values()) {
+
+            ReviewExecution.checkpoint();
 
             if (square == Square.NONE) {
                 continue;
@@ -93,8 +99,19 @@ public class SacrificeDetectionService {
             int sacrificeValue =
                     Math.max(0, afterRisk - beforeRisk);
 
+            List<RetainedOfferEvidence> evidence = List.of();
             if (sacrificeValue == 0) {
-                continue;
+                // Retained offers are a separate proof, not a relaxation of SEE.
+                // Pawns, moved pieces and reduced/zero risk remain out of scope.
+                if (movedPiece || pieceValue < 300 || beforeRisk <= 0 || afterRisk != beforeRisk) {
+                    continue;
+                }
+                if (retainedOffers == null) {
+                    retainedOffers = new RetainedOfferSearch(beforeThreatFen, move.afterFen());
+                }
+                evidence = retainedOffers.find(square);
+                if (evidence.isEmpty()) continue;
+                sacrificeValue = afterRisk;
             }
 
             candidates.add(new SacrificeCandidate(
@@ -104,7 +121,8 @@ public class SacrificeDetectionService {
                     beforeRisk,
                     afterRisk,
                     sacrificeValue,
-                    movedPiece
+                    movedPiece,
+                    evidence
             ));
         }
 

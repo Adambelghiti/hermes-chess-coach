@@ -23,7 +23,7 @@ class SacrificeDetectionServiceTest {
             );
 
     @Test
-    void shouldDetectKnightSacrifice() {
+    void shouldDetectKnightSacrifice() throws Exception {
 
         PlayedMove move = new PlayedMove(
                 1, 1, "WHITE", "Player",
@@ -49,7 +49,7 @@ class SacrificeDetectionServiceTest {
     }
 
     @Test
-    void shouldNotDetectSacrificeForSafeMove() {
+    void shouldNotDetectSacrificeForSafeMove() throws Exception {
 
         PlayedMove move = new PlayedMove(
                 1, 1, "WHITE", "Player",
@@ -62,7 +62,7 @@ class SacrificeDetectionServiceTest {
     }
 
     @Test
-    void shouldDetectIndirectSacrifice() {
+    void shouldDetectIndirectSacrifice() throws Exception {
 
         PlayedMove move = new PlayedMove(
                 1, 1, "WHITE", "Player",
@@ -86,7 +86,7 @@ class SacrificeDetectionServiceTest {
     }
 
     @Test
-    void shouldIgnoreExistingMaterialThreat() {
+    void shouldIgnoreExistingMaterialThreat() throws Exception {
 
         PlayedMove move = new PlayedMove(
                 1, 1, "WHITE", "Player",
