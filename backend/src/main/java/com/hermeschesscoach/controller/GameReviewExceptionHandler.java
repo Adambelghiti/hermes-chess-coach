@@ -2,7 +2,10 @@ package com.hermeschesscoach.controller;
 
 import com.hermeschesscoach.service.InvalidPgnException;
 import com.hermeschesscoach.service.EngineTimeoutException;
+import com.hermeschesscoach.service.ReviewJobException;
+import com.hermeschesscoach.dto.ReviewErrorResponse;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -12,10 +15,14 @@ import org.springframework.web.server.ResponseStatusException;
 import java.io.IOException;
 import java.net.SocketTimeoutException;
 
-@RestControllerAdvice(assignableTypes = GameReviewController.class)
+@RestControllerAdvice(assignableTypes = {GameReviewController.class, ReviewJobController.class})
 public class GameReviewExceptionHandler {
 
-    public record ReviewErrorResponse(int status, String code, String message) {}
+    @ExceptionHandler(ReviewJobException.class)
+    public ResponseEntity<ReviewErrorResponse> jobFailure(ReviewJobException exception) {
+        return ResponseEntity.status(exception.error().status())
+                .cacheControl(CacheControl.noStore()).body(exception.error());
+    }
 
     @ExceptionHandler({HttpMessageNotReadableException.class, ResponseStatusException.class})
     public ResponseEntity<ReviewErrorResponse> invalidRequest(Exception exception) {

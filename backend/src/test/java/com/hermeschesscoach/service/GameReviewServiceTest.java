@@ -12,6 +12,20 @@ import static org.mockito.Mockito.*;
 class GameReviewServiceTest {
 
     @Test
+    void shouldReuseIdenticalPositionsWithinReviewEvenWhenEvaluationIsMissing() throws Exception {
+        PgnParsingService parser = mock(PgnParsingService.class);
+        StockfishService engine = mock(StockfishService.class);
+        when(parser.getPlayedMoves("repeat")).thenReturn(List.of(
+                new PlayedMove(1, 1, "WHITE", "Alice", null, "e2e4", "e4", "same", "other"),
+                new PlayedMove(2, 1, "BLACK", "Bob", null, "e7e5", "e5", "other", "same")));
+        GameReviewService service = new GameReviewService(parser, engine, mock(GameAnalysisService.class),
+                mock(AdvancedMoveAnalysisService.class), new GameStatisticsService());
+        assertEquals(2, service.analyzeGame("repeat", 12).moveCount());
+        verify(engine, times(1)).evaluate("same", 12);
+        verify(engine, times(1)).evaluate("other", 12);
+    }
+
+    @Test
     void shouldAnalyzeGame() throws Exception {
 
         PgnParsingService pgnParsingService =

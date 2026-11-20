@@ -9,6 +9,8 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 
 @Service
 public class GameReviewService {
@@ -36,8 +38,10 @@ public class GameReviewService {
     public GameAnalysisResponse analyzeGame(
             String pgn, int depth) throws Exception {
 
+        ReviewExecution.checkpoint();
         List<PlayedMove> playedMoves =
                 pgnParsingService.getPlayedMoves(pgn);
+        ReviewExecution.checkpoint();
 
         List<String> positions = new ArrayList<>();
 
@@ -65,17 +69,21 @@ public class GameReviewService {
         // Evaluate every position once.
         List<StockfishEvaluationResponse> evaluations =
                 new ArrayList<>();
+        Map<String, StockfishEvaluationResponse> byPosition = new HashMap<>();
 
         for (String fen : positions) {
-            evaluations.add(
-                    stockfishService.evaluate(fen, depth)
-            );
+            ReviewExecution.checkpoint();
+            if (!byPosition.containsKey(fen)) {
+                byPosition.put(fen, stockfishService.evaluate(fen, depth));
+            }
+            evaluations.add(byPosition.get(fen));
         }
 
         List<AnalyzedMoveResponse> moves = new ArrayList<>();
 
         // Analyze and classify every played move.
         for (int i = 0; i < playedMoves.size(); i++) {
+            ReviewExecution.checkpoint();
 
             // Keep the played move, but do not invent a loss or classification
             // when either position has no usable engine score.

@@ -19,6 +19,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.LinkedHashMap;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.locks.ReentrantLock;
 
 import java.io.*;
 import java.util.concurrent.TimeUnit;
@@ -28,16 +31,35 @@ public class StockfishService {
 
     private final String stockfishPath;
     private final long timeoutMillis;
+    private final Semaphore processPermits;
+    private final int cacheCapacity;
+    private final long cacheTtlNanos;
+    private final Map<EvaluationKey, CacheEntry> cache = new LinkedHashMap<>(16, 0.75f, true);
+    private final ReentrantLock[] evaluationLocks = new ReentrantLock[64];
 
-    @Autowired
-    public StockfishService(
-            @Value("${stockfish.path}") String stockfishPath) {
+    public StockfishService(String stockfishPath) {
         this(stockfishPath, 15_000);
     }
 
     StockfishService(String stockfishPath, long timeoutMillis) {
+        this(stockfishPath, timeoutMillis, 2, 256, 300000);
+    }
+
+    @Autowired
+    public StockfishService(@Value("${stockfish.path}") String stockfishPath,
+            @Value("${stockfish.timeout-millis:15000}") long timeoutMillis,
+            @Value("${stockfish.max-processes:2}") int maxProcesses,
+            @Value("${stockfish.cache-capacity:256}") int cacheCapacity,
+            @Value("${stockfish.cache-ttl-millis:300000}") long cacheTtlMillis) {
+        if (timeoutMillis < 1 || maxProcesses < 1 || cacheCapacity < 0 || cacheTtlMillis < 1) {
+            throw new IllegalArgumentException("Invalid engine resource limits");
+        }
         this.stockfishPath = stockfishPath;
         this.timeoutMillis = timeoutMillis;
+        this.processPermits = new Semaphore(maxProcesses, true);
+        this.cacheCapacity = cacheCapacity;
+        this.cacheTtlNanos = TimeUnit.MILLISECONDS.toNanos(cacheTtlMillis);
+        Arrays.setAll(evaluationLocks, index -> new ReentrantLock());
     }
 
     protected Process startEngine() throws IOException {
@@ -84,81 +106,7 @@ public class StockfishService {
         }
 
         validateFen(fen);
-
-        Process process = startEngine();
-
-        AtomicBoolean timedOut = new AtomicBoolean(false);
-
-        ScheduledExecutorService scheduler =
-                Executors.newSingleThreadScheduledExecutor();
-
-        ScheduledFuture<?> timeout = scheduler.schedule(() -> {
-            timedOut.set(true);
-            process.destroyForcibly();
-        }, timeoutMillis, TimeUnit.MILLISECONDS);
-
-        try (
-                BufferedWriter writer = new BufferedWriter(
-                        new OutputStreamWriter(process.getOutputStream())
-                );
-
-                BufferedReader reader = new BufferedReader(
-                        new InputStreamReader(process.getInputStream())
-                )
-        ) {
-
-            // Initialize the UCI protocol.
-            sendCommand(writer, "uci");
-            readUntil(reader, "uciok");
-
-            // Wait until the engine is ready.
-            sendCommand(writer, "isready");
-            readUntil(reader, "readyok");
-
-            // Load the requested position.
-            sendCommand(writer, "position fen " + fen);
-
-            // Start the search at the requested depth.
-            sendCommand(writer, "go depth " + depth);
-
-            // Read the complete engine evaluation.
-            StockfishEvaluationResponse result = readEvaluation(reader);
-
-            // Request a graceful shutdown.
-             sendCommand(writer, "quit");
-
-            if (timedOut.get()) {
-                throw new EngineTimeoutException(null);
-            }
-
-            // Return the evaluation.
-             return result;
-
-        } catch (IOException e) {
-
-            if (timedOut.get()) {
-                throw new EngineTimeoutException(e);
-            }
-
-            throw e;
-
-        } catch (NumberFormatException | IndexOutOfBoundsException e) {
-            throw new IOException("Invalid engine response", e);
-        } finally {
-
-            timeout.cancel(false);
-            scheduler.shutdownNow();
-
-            try {
-                if (!process.waitFor(2, TimeUnit.SECONDS)) {
-                    process.destroyForcibly();
-                }
-            } finally {
-                if (process.isAlive()) {
-                    process.destroyForcibly();
-                }
-            }
-        }
+        return cached(new EvaluationKey(fen, depth, 0), () -> runEngine(fen, depth, 0, this::readEvaluation));
     }
 
     private StockfishEvaluationResponse readEvaluation(
@@ -385,83 +333,121 @@ public class StockfishService {
         }
 
         validateFen(fen);
+        return cached(new EvaluationKey(fen, depth, variations),
+                () -> runEngine(fen, depth, variations, this::readMultiPv));
+    }
 
-        Process process = startEngine();
-
-        AtomicBoolean timedOut = new AtomicBoolean(false);
-
-        ScheduledExecutorService scheduler =
-                Executors.newSingleThreadScheduledExecutor();
-
-        ScheduledFuture<?> timeout = scheduler.schedule(() -> {
-            timedOut.set(true);
-            process.destroyForcibly();
-        }, timeoutMillis, TimeUnit.MILLISECONDS);
-
-        try (
-                BufferedWriter writer = new BufferedWriter(
-                        new OutputStreamWriter(process.getOutputStream())
-                );
-
-                BufferedReader reader = new BufferedReader(
-                        new InputStreamReader(process.getInputStream())
-                )
-        ) {
-
-            // Initialize the UCI protocol.
-            sendCommand(writer, "uci");
-            readUntil(reader, "uciok");
-
-            sendCommand(writer,
-                    "setoption name MultiPV value " + variations);
-
-            // Wait until the engine is ready.
-            sendCommand(writer, "isready");
-            readUntil(reader, "readyok");
-
-            // Load the requested position.
-            sendCommand(writer, "position fen " + fen);
-
-            // Start the search at the requested depth.
-            sendCommand(writer, "go depth " + depth);
-
-            // Read the complete engine evaluation.
-            MultiPvResponse result =
-                    readMultiPv(reader);
-            // Request a graceful shutdown.
-            sendCommand(writer, "quit");
-
-            if (timedOut.get()) {
-                throw new EngineTimeoutException(null);
-            }
-
-            // Return the evaluation.
-            return result;
-
-        } catch (IOException e) {
-
-            if (timedOut.get()) {
-                throw new EngineTimeoutException(e);
-            }
-
-            throw e;
-
-        } catch (NumberFormatException | IndexOutOfBoundsException e) {
-            throw new IOException("Invalid engine response", e);
-        } finally {
-
-            timeout.cancel(false);
-            scheduler.shutdownNow();
-
+    private <T> T runEngine(String fen, int depth, int variations, EngineReader<T> read)
+            throws IOException, InterruptedException {
+        ReviewExecution.checkpoint();
+        if (!processPermits.tryAcquire(timeoutMillis, TimeUnit.MILLISECONDS)) {
+            throw new EngineTimeoutException(null);
+        }
+        try {
+            ReviewExecution.checkpoint();
+            Process process = startEngine();
+            AtomicBoolean timedOut = new AtomicBoolean();
+            ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+            ScheduledFuture<?> timeout = null;
             try {
-                if (!process.waitFor(2, TimeUnit.SECONDS)) {
+                ReviewExecution.register(process);
+                timeout = scheduler.schedule(() -> {
+                    timedOut.set(true);
                     process.destroyForcibly();
+                }, timeoutMillis, TimeUnit.MILLISECONDS);
+                try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(process.getOutputStream()));
+                     BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                    sendCommand(writer, "uci");
+                    readUntil(reader, "uciok");
+                    if (variations > 0) sendCommand(writer, "setoption name MultiPV value " + variations);
+                    sendCommand(writer, "isready");
+                    readUntil(reader, "readyok");
+                    ReviewExecution.checkpoint();
+                    sendCommand(writer, "position fen " + fen);
+                    sendCommand(writer, "go depth " + depth);
+                    T result = read.read(reader);
+                    ReviewExecution.checkpoint();
+                    sendCommand(writer, "quit");
+                    if (timedOut.get()) throw new EngineTimeoutException(null);
+                    return result;
                 }
+            } catch (IOException exception) {
+                ReviewExecution.checkpoint();
+                if (timedOut.get()) throw new EngineTimeoutException(exception);
+                throw exception;
+            } catch (NumberFormatException | IndexOutOfBoundsException exception) {
+                throw new IOException("Invalid engine response", exception);
             } finally {
-                if (process.isAlive()) {
-                    process.destroyForcibly();
-                }
+                if (timeout != null) timeout.cancel(false);
+                scheduler.shutdownNow();
+                cleanupProcess(process);
             }
+        } finally {
+            processPermits.release();
         }
     }
+
+    private void cleanupProcess(Process process) {
+        boolean interrupted = Thread.interrupted();
+        boolean exited = false;
+        try {
+            if (interrupted) process.destroyForcibly();
+            try { exited = process.waitFor(2, TimeUnit.SECONDS); }
+            catch (InterruptedException exception) { interrupted = true; }
+            if (!exited) {
+                process.destroyForcibly();
+                // Reap after forced termination even if the first wait was interrupted.
+                try { process.waitFor(2, TimeUnit.SECONDS); }
+                catch (InterruptedException exception) { interrupted = true; }
+            }
+        } finally {
+            if (process.isAlive()) process.destroyForcibly();
+            ReviewExecution.unregister(process);
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+    }
+
+    @SuppressWarnings("unchecked") // Key includes mode: single evaluation and MultiPV cannot collide.
+    private <T> T cached(EvaluationKey key, EngineCall<T> call) throws IOException, InterruptedException {
+        ReviewExecution.checkpoint();
+        ReentrantLock lock = evaluationLocks[Math.floorMod(key.hashCode(), evaluationLocks.length)];
+        lock.lockInterruptibly();
+        try {
+            ReviewExecution.checkpoint();
+            synchronized (cache) {
+                CacheEntry entry = cache.get(key);
+                if (entry != null && System.nanoTime() - entry.createdNanos < cacheTtlNanos) {
+                    return (T) entry.value;
+                }
+                cache.remove(key);
+            }
+            T result = call.run();
+            ReviewExecution.checkpoint();
+            if (cacheCapacity > 0 && cacheable(result, key.depth)) {
+                synchronized (cache) {
+                    cache.put(key, new CacheEntry(result, System.nanoTime()));
+                    while (cache.size() > cacheCapacity) cache.remove(cache.keySet().iterator().next());
+                }
+            }
+            return result;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private boolean cacheable(Object result, int depth) {
+        if (result instanceof StockfishEvaluationResponse evaluation)
+            return evaluation.depth() >= depth && (evaluation.centipawns() != null || evaluation.mateIn() != null);
+        if (result instanceof MultiPvResponse multiPv)
+            return !multiPv.lines().isEmpty() && multiPv.lines().stream()
+                    .allMatch(line -> line.depth() >= depth && (line.centipawns() != null || line.mateIn() != null));
+        return false;
+    }
+
+    private record EvaluationKey(String fen, int depth, int variations) {}
+    private record CacheEntry(Object value, long createdNanos) {}
+    @FunctionalInterface
+    private interface EngineCall<T> { T run() throws IOException, InterruptedException; }
+    @FunctionalInterface
+    private interface EngineReader<T> { T read(BufferedReader reader) throws IOException; }
 }

@@ -52,6 +52,12 @@ Implementation follows the pinned versions' official sources:
 
 ## Remaining production risks
 
+The asynchronous API now provides bounded workers/queue, deadlines and engine
+process limits; see [asynchronous game reviews](asynchronous-game-reviews.md).
+The synchronous endpoint still has no whole-review deadline or job admission
+limit. The points below describe the original synchronous deployment concerns;
+engine operations now share the process permit cap described in that document.
+
 - Reviews are synchronous and sequential. A long game can consume many
   15-second operations; there is no whole-review deadline, concurrency cap,
   queue, rate limiting or client-disconnect cancellation.
