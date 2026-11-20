@@ -4,6 +4,8 @@ import com.hermeschesscoach.dto.PlayedMove;
 import com.hermeschesscoach.dto.StockfishEvaluationResponse;
 import com.hermeschesscoach.service.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -14,6 +16,7 @@ import static org.hamcrest.Matchers.closeTo;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class GameReviewApiTest {
@@ -28,7 +31,19 @@ class GameReviewApiTest {
             new AdvancedMoveAnalysisService(engine, sacrifices,
                     new BrilliantMoveService(expectedPoints, new MaterialEvaluationService())),
             new GameStatisticsService());
-    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new GameReviewController(service)).build();
+    private final ReviewJobService jobs = new ReviewJobService(service, 1, 1, 5000, 10, 10000);
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new GameReviewController(jobs)).build();
+
+    @AfterEach
+    void close() { jobs.close(); }
+
+    private ResultActions review(String pgn) throws Exception {
+        var initial = mvc.perform(post("/api/reviews/analyze")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"pgn\":\"" + pgn + "\"}"))
+                .andExpect(request().asyncStarted()).andReturn();
+        initial.getAsyncResult(5000);
+        return mvc.perform(asyncDispatch(initial));
+    }
 
     @Test
     void shouldExposeStatisticsAlongsideExistingReviewFields() throws Exception {
@@ -40,8 +55,7 @@ class GameReviewApiTest {
         when(engine.evaluate("f2", 12)).thenReturn(new StockfishEvaluationResponse("g1f3", -100, null, 12));
         when(sacrifices.detectSacrifices(any())).thenReturn(List.of());
 
-        mvc.perform(post("/api/reviews/analyze")
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"pgn\":\"game\"}"))
+        review("game")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.moveCount").value(2))
                 .andExpect(jsonPath("$.positions[2]").value("f2"))
@@ -71,8 +85,7 @@ class GameReviewApiTest {
         when(engine.evaluate("f0", 12)).thenReturn(new StockfishEvaluationResponse("e2e4", null, 3, 12));
         when(engine.evaluate("f1", 12)).thenReturn(new StockfishEvaluationResponse("e7e5", null, 2, 12));
 
-        mvc.perform(post("/api/reviews/analyze")
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"pgn\":\"mate\"}"))
+        review("mate")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.moves[0].analysis.beforeMateIn").value(3))
                 .andExpect(jsonPath("$.moves[0].analysis.afterMateIn").value(2))
@@ -90,8 +103,7 @@ class GameReviewApiTest {
         when(parser.getPlayedMoves("empty")).thenReturn(List.of());
         when(parser.getPositionHistory("empty")).thenReturn(List.of("initial"));
 
-        mvc.perform(post("/api/reviews/analyze")
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"pgn\":\"empty\"}"))
+        review("empty")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.moveCount").value(0))
                 .andExpect(jsonPath("$.positions[0]").value("initial"))

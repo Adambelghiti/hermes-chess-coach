@@ -1,8 +1,17 @@
 # Bounded asynchronous game reviews
 
-The existing `POST /api/reviews/analyze` is unchanged: it blocks and returns the
-same `GameAnalysisResponse`, including both side statistics and existing errors.
-The new job API uses the same `{ "pgn": "...", "depth": 12 }` request.
+`POST /api/reviews/analyze` is unchanged from a client's point of view: it returns
+the same `GameAnalysisResponse`, including both side statistics and existing
+errors. Internally it is an MVC deferred response, so a waiting review releases
+its servlet thread. The job API uses the same `{ "pgn": "...", "depth": 12 }`
+request.
+
+Synchronous reviews share the job worker pool, queue, deadline, cancellation
+context and engine limits. They are not stored in the job registry, so completed
+synchronous traffic cannot consume `review.jobs.max-retained` capacity and never
+appears in `GET /api/reviews/jobs/{id}`. Queue saturation therefore returns the
+same immediate 503 `REVIEW_QUEUE_FULL`, and a deadline breach returns 504
+`JOB_TIMEOUT`, for both APIs.
 
 ## Endpoints
 
@@ -41,29 +50,59 @@ All properties below are optional. They apply to a single application instance.
 
 | Property | Default | Scope |
 | --- | --- | --- |
-| `review.jobs.workers` | 2 | Fixed async worker count; no caller-runs fallback. |
-| `review.jobs.queue-capacity` | 8 | Bounded FIFO queue; excess submissions are rejected. |
-| `review.jobs.deadline-millis` | 120000 | Whole job, **including queue wait**, parsing, cache/permit waits, evaluations and advanced analysis. |
+| `review.jobs.workers` | 2 | Fixed worker count shared by synchronous and asynchronous reviews; no caller-runs fallback. |
+| `review.jobs.queue-capacity` | 8 | Bounded FIFO queue shared by both APIs; excess submissions are rejected. |
+| `review.jobs.deadline-millis` | 120000 | Whole request, **including queue wait**, parsing, cache/permit waits, evaluations and advanced analysis. For the synchronous endpoint the clock starts when the HTTP request arrives. |
 | `review.jobs.max-retained` | 100 | Total records, including queued/running and terminal results; no unbounded history. |
 | `review.jobs.retention-millis` | 600000 | Terminal records/results expire 10 minutes after finishing. Active work is never evicted. |
 | `stockfish.max-processes` | 2 | Process permits shared by synchronous and asynchronous callers. |
 | `stockfish.timeout-millis` | 15000 | Per-engine-operation watchdog and maximum process-permit wait. |
 | `stockfish.cache-capacity` | 256 | Maximum cached engine outputs; 0 disables result caching. |
 | `stockfish.cache-ttl-millis` | 300000 | Cached outputs are reusable for 5 minutes. |
+| `review.http.max-body-bytes` | 65536 | Raw JSON limit for both review endpoints, enforced before deserialization (also for chunked bodies). |
+| `review.http.body-readers` | 16 | Concurrent body readers; excess requests get an immediate 503 `REVIEW_UNAVAILABLE`. |
+| `server.tomcat.threads.max` | 32 | Servlet threads. Deferred reviews release them while queued/running. |
+| `server.tomcat.threads.max-queue-capacity` | 32 | Bounded servlet task queue; excess connections are refused rather than queued without limit. |
+| `server.tomcat.max-connections` | 128 | Concurrent connections. |
+| `server.tomcat.accept-count` | 32 | OS accept backlog once `max-connections` is reached. |
+| `server.tomcat.connection-timeout` | 10s | Request-line/body read timeout. |
+| `server.tomcat.keep-alive-timeout` | 10s | Idle keep-alive timeout. |
+| `server.tomcat.max-swallow-size` | 64KB | Bytes swallowed for an aborted or oversized upload. |
+
+`review.http.max-body-bytes` is a deployment-level raw body cap; the existing
+10,000-character PGN limit still applies after decoding. Both limits are
+independent: the raw cap rejects oversized JSON (413 `REVIEW_BODY_TOO_LARGE`)
+before Jackson allocates it, while the PGN cap rejects a small JSON envelope
+with a long PGN (400 `INVALID_REQUEST`). The filter matches the decoded,
+normalized review path (including percent-encoded and matrix-parameter variants),
+so an encoded URL cannot bypass the cap. Reverse proxies or ingress controllers
+in front of the application must enforce an equivalent or smaller request-body
+limit and read timeout; Tomcat's `maxHttpFormPostSize`/`maxPostSize` do **not**
+apply to `application/json`.
 
 Limits must be positive, except cache capacity may be zero. Result capacity
 rejects new jobs until terminal records expire, rather than silently evicting
-available results. Expiry runs periodically and on access/submission. Cancelled
-queued tasks and their deadline timers are removed immediately. There is at
-most one scheduled deadline per accepted job, plus one retention cleanup task.
+available results; synchronous requests are exempt because they retain nothing.
+Expiry runs periodically and on access/submission. Cancelled queued tasks and
+their deadline timers are removed immediately. There is at most one scheduled
+deadline per accepted review, plus one retention cleanup task.
 
 Cancellation/deadline signals both interrupt the worker and forcibly terminate
-its registered engine process, including blocked native reads. Registration is
+its registered engine process, including blocked native reads. The same applies
+to a synchronous request whose client disconnects, times out, or whose deadline
+expires; a disconnect cancels only that request's review. Registration is
 atomic with cancellation, so an engine finishing startup after cancellation is
 also terminated. Process cleanup waits for exit, retries after forced kill,
 and preserves interruption; cleanup can take up to two 2-second waits beyond
 the logical deadline. Thread-local execution state is removed when work exits.
-Application shutdown cancels all outstanding jobs and shuts down both executors.
+Interrupting a worker never sets the interrupt flag on a servlet or timer
+thread. Application shutdown cancels all outstanding reviews and shuts down
+both executors.
+
+Terminal side effects (interrupting the worker, killing native processes and
+completing the deferred response) run outside the job-lifecycle monitor. That
+ordering prevents a deadlock between a worker needing the monitor to start or
+finish, MVC completing the request, and `Process.destroyForcibly()`.
 
 ## Deduplication and cache safety
 
@@ -86,17 +125,24 @@ needed after changing the engine binary/configuration in place.
 ## Verification
 
 Run `./mvnw.cmd clean test` from `backend`. Tests cover concurrent admission and
-queue saturation, terminal-state races, queued/running cancellation, queue-inclusive
-deadlines, expiry/capacity, shutdown, HTTP success/error contracts, native-read
-cancellation and reaping, process limits, concurrent cache fills, cancellation
-isolation, key separation, eviction/TTL, and exclusion of incomplete/failed outputs.
-Tests use latches to coordinate concurrent work; watchdog/TTL assertions allow
-bounded waits. Existing sync API and real-Stockfish smoke tests remain intact.
+queue saturation, synchronous/async shared capacity, prompt rejection beyond
+workers+queue, queue-inclusive deadlines (including time spent before admission),
+queued/running cancellation, client disconnect, body-limit boundaries and reader
+saturation, terminal-state races, expiry/capacity, shutdown, HTTP success/error
+contracts, native-read cancellation and reaping of a real child process, cache-lock
+and permit waits bounded by the deadline without killing another review's process,
+process limits, concurrent cache fills, cancellation isolation, key separation,
+eviction/TTL, and exclusion of incomplete/failed outputs. Tests use latches to
+coordinate concurrent work; watchdog/TTL assertions allow bounded waits. Existing
+sync API and real-Stockfish smoke tests remain intact.
 
 Concurrency/lifecycle APIs follow the pinned Java 21 and Spring 7.0.10 docs:
 [ThreadPoolExecutor](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ThreadPoolExecutor.html),
 [ScheduledThreadPoolExecutor](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ScheduledThreadPoolExecutor.html),
+[DeferredResult](https://docs.spring.io/spring-framework/docs/7.0.10/javadoc-api/org/springframework/web/context/request/async/DeferredResult.html),
 and [Spring lifecycle callbacks](https://github.com/spring-projects/spring-framework/blob/v7.0.10/framework-docs/modules/ROOT/pages/core/beans/annotation-config/postconstruct-and-predestroy-annotations.adoc).
+Tomcat connector defaults and the `maxPostSize` scope are documented at
+[Tomcat 11 HTTP connector](https://tomcat.apache.org/tomcat-11.0-doc/config/http.html).
 
 ## Remaining production risks
 
@@ -107,12 +153,15 @@ and [Spring lifecycle callbacks](https://github.com/spring-projects/spring-frame
   behind trusted access controls/TLS, avoid logging IDs, and add authenticated
   ownership checks before using it as a multi-user public service. There is no
   endpoint listing jobs or accepting caller-selected IDs.
-- Bounds limit job/process counts, not total result bytes or engine output-line
-  size. The existing PGN length limit is after decoding; configure ingress raw
-  body/read limits. Adjust JVM memory and engine settings for deployment.
-- The synchronous endpoint still occupies servlet threads and does not have a
-  whole-review deadline; it shares engine process limits and caching, not job
-  admission/retention limits. Bound HTTP concurrency at ingress.
+- Bounds limit review/process counts, not total result bytes or engine output-line
+  size. The existing PGN length limit is after decoding; the raw JSON cap applies
+  before it. Reverse proxies and ingress controllers must still enforce their own
+  body-size, read-timeout and concurrency limits, because a client can stream
+  slowly up to the configured body cap. Adjust JVM memory and engine settings for
+  deployment.
+- The synchronous endpoint now shares admission and a whole-review deadline, but
+  it is still a single-instance in-memory queue. A deployment with multiple
+  instances gives each instance its own workers, queue and engine permits.
 - Java parsing/analysis is cooperatively cancellable between stages/positions;
   arbitrary non-interruptible CPU code cannot be forcibly stopped safely. Workers
   remain occupied until such code exits; no replacement workers exceed the cap.

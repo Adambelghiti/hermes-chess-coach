@@ -19,6 +19,36 @@ class ReviewJobServiceTest {
             new GameStatisticsService().summarize(List.of()));
 
     @Test
+    void synchronousDeadlineIncludesTimeBeforeAdmission() {
+        try (ReviewJobService jobs = jobs(1, 1, 100, 10, 10000)) {
+            var response = jobs.analyze(new GameReviewRequest("*", null),
+                    System.nanoTime() - TimeUnit.SECONDS.toNanos(1));
+            assertTrue(response.hasResult());
+            ReviewJobException failure = assertInstanceOf(ReviewJobException.class, response.getResult());
+            assertEquals("JOB_TIMEOUT", failure.error().code());
+            verifyNoInteractions(review);
+        }
+    }
+
+    @Test
+    void mvcCompletionNeverRunsUnderLifecycleMonitor() throws Exception {
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        when(review.analyzeGame("*", 12)).thenAnswer(call -> {
+            entered.countDown();
+            assertTrue(release.await(5, TimeUnit.SECONDS));
+            return result;
+        });
+        try (ReviewJobService jobs = jobs(1, 1, 5000, 10, 10000)) {
+            var response = jobs.analyze(new GameReviewRequest("*", null));
+            assertTrue(entered.await(2, TimeUnit.SECONDS));
+            CompletableFuture<Boolean> held = new CompletableFuture<>();
+            response.setResultHandler(value -> held.complete(Thread.holdsLock(jobs)));
+            release.countDown();
+            assertFalse(held.get(2, TimeUnit.SECONDS));
+        } finally { release.countDown(); }
+    }
+
+    @Test
     void shouldCompleteAndRetainOriginalResultAndTerminalState() throws Exception {
         when(review.analyzeGame("*", 12)).thenReturn(result);
         try (ReviewJobService jobs = jobs(1, 1, 5000, 10, 10000)) {

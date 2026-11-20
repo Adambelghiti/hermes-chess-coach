@@ -4,10 +4,13 @@ import com.hermeschesscoach.dto.*;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.context.request.async.DeferredResult;
 
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.*;
 
@@ -17,6 +20,7 @@ public class ReviewJobService implements AutoCloseable {
     private final ThreadPoolExecutor workers;
     private final ScheduledThreadPoolExecutor timer;
     private final Map<String, Job> jobs = new LinkedHashMap<>();
+    private final Set<Job> active = new HashSet<>();
     private final long deadlineMillis;
     private final long retentionNanos;
     private final int maxJobs;
@@ -45,51 +49,121 @@ public class ReviewJobService implements AutoCloseable {
                 Math.min(retentionMillis, 60000), TimeUnit.MILLISECONDS);
     }
 
-    public synchronized ReviewJobResponse submit(GameReviewRequest request) {
+    public ReviewJobResponse submit(GameReviewRequest request) {
         int depth = ReviewRequestValidation.depth(request);
-        purge();
-        if (closed) throw failure(503, "REVIEW_UNAVAILABLE", "Review jobs are unavailable");
-        if (jobs.size() >= maxJobs)
-            throw failure(503, "REVIEW_JOB_CAPACITY", "Review job retention capacity reached");
-        Job job = new Job(deadlineMillis);
-        job.task = new FutureTask<>(() -> { run(job, request.pgn(), depth); return null; });
-        jobs.put(job.id, job);
+        Job job;
+        ReviewJobResponse response;
+        synchronized (this) {
+            purge();
+            if (closed) throw failure(503, "REVIEW_UNAVAILABLE", "Review jobs are unavailable");
+            if (jobs.size() >= maxJobs)
+                throw failure(503, "REVIEW_JOB_CAPACITY", "Review job retention capacity reached");
+            job = new Job(deadlineMillis);
+            job.task = new FutureTask<>(() -> { run(job, request.pgn(), depth); return null; });
+            jobs.put(job.id, job);
+            enqueue(job);
+            response = snapshot(job);
+        }
+        settle(job);
+        return response;
+    }
+
+    /**
+     * Runs a review through the same bounded queue and whole-request deadline as a job,
+     * but returns the original payload and keeps no retained job record.
+     */
+    public DeferredResult<GameAnalysisResponse> analyze(GameReviewRequest request) {
+        return analyze(request, System.nanoTime());
+    }
+
+    /** @param startedNanos when the HTTP request arrived, so admission waits count. */
+    public DeferredResult<GameAnalysisResponse> analyze(GameReviewRequest request, long startedNanos) {
+        int depth = ReviewRequestValidation.depth(request);
+        Job job = new Job(deadlineMillis, startedNanos);
+        synchronized (this) {
+            if (closed) throw failure(503, "REVIEW_UNAVAILABLE", "Review jobs are unavailable");
+            job.response = new DeferredResult<>(job.remainingMillis());
+            job.response.onTimeout(() -> timeout(job));
+            job.response.onError(error -> disconnect(job));
+            job.response.onCompletion(() -> disconnect(job));
+            job.task = new FutureTask<>(() -> { run(job, request.pgn(), depth); return null; });
+            enqueue(job);
+        }
+        settle(job);
+        return job.response;
+    }
+
+    public ReviewJobResponse status(String id) {
+        Job job;
+        ReviewJobResponse response;
+        synchronized (this) {
+            job = find(id);
+            response = snapshot(job);
+        }
+        settle(job);
+        return response;
+    }
+
+    public GameAnalysisResponse result(String id) {
+        Job job;
+        ReviewJobState state;
+        GameAnalysisResponse result;
+        ReviewErrorResponse error;
+        synchronized (this) {
+            job = find(id);
+            state = job.state;
+            result = job.result;
+            error = job.error;
+        }
+        settle(job);
+        if (state == ReviewJobState.SUCCEEDED) return result;
+        if (error != null) throw new ReviewJobException(error);
+        throw failure(409, "JOB_NOT_READY", "Review job is not complete");
+    }
+
+    public ReviewJobResponse cancel(String id) {
+        Job job;
+        ReviewJobResponse response;
+        synchronized (this) {
+            job = find(id);
+            stop(job, ReviewJobState.CANCELLED,
+                    new ReviewErrorResponse(409, "JOB_CANCELLED", "Review job was cancelled"));
+            response = snapshot(job);
+        }
+        settle(job);
+        return response;
+    }
+
+    private void enqueue(Job job) {
+        expire(job);
+        if (job.state.terminal()) return;
+        active.add(job);
         try {
             workers.execute(job.task);
-            job.timeout = timer.schedule(() -> timeout(job), deadlineMillis, TimeUnit.MILLISECONDS);
+            job.timeout = timer.schedule(() -> timeout(job),
+                    Math.max(0, job.deadlineNanos - System.nanoTime()), TimeUnit.NANOSECONDS);
         } catch (RejectedExecutionException exception) {
             jobs.remove(job.id);
+            active.remove(job);
             job.task.cancel(true);
             workers.remove(job.task);
             throw failure(503, "REVIEW_QUEUE_FULL", "Review job queue is full");
         }
-        return snapshot(job);
-    }
-
-    public synchronized ReviewJobResponse status(String id) {
-        return snapshot(find(id));
-    }
-
-    public synchronized GameAnalysisResponse result(String id) {
-        Job job = find(id);
-        if (job.state == ReviewJobState.SUCCEEDED) return job.result;
-        if (job.error != null) throw new ReviewJobException(job.error);
-        throw failure(409, "JOB_NOT_READY", "Review job is not complete");
-    }
-
-    public synchronized ReviewJobResponse cancel(String id) {
-        Job job = find(id);
-        stop(job, ReviewJobState.CANCELLED,
-                new ReviewErrorResponse(409, "JOB_CANCELLED", "Review job was cancelled"));
-        return snapshot(job);
     }
 
     private void run(Job job, String pgn, int depth) {
+        boolean started;
         synchronized (this) {
             expire(job);
-            if (job.state.terminal()) return;
-            job.state = ReviewJobState.RUNNING;
-            job.startedAt = Instant.now();
+            started = !job.state.terminal();
+            if (started) {
+                job.state = ReviewJobState.RUNNING;
+                job.startedAt = Instant.now();
+            }
+        }
+        if (!started) {
+            settle(job);
+            return;
         }
         try (ReviewExecution ignored = job.execution.attach()) {
             ReviewExecution.checkpoint();
@@ -102,6 +176,7 @@ public class ReviewJobService implements AutoCloseable {
                 }
             }
         } catch (Throwable exception) {
+            if (exception instanceof InterruptedException) Thread.currentThread().interrupt();
             synchronized (this) {
                 expire(job);
                 if (!job.state.terminal()) {
@@ -110,24 +185,37 @@ public class ReviewJobService implements AutoCloseable {
                 }
             }
             if (exception instanceof Error error) throw error;
+        } finally {
+            settle(job);
         }
     }
 
-    private synchronized void timeout(Job job) {
-        stop(job, ReviewJobState.TIMED_OUT,
-                new ReviewErrorResponse(504, "JOB_TIMEOUT", "Review job deadline exceeded"));
+    private void timeout(Job job) {
+        synchronized (this) {
+            stop(job, ReviewJobState.TIMED_OUT,
+                    new ReviewErrorResponse(504, "JOB_TIMEOUT", "Review job deadline exceeded"));
+        }
+        settle(job);
+    }
+
+    private void disconnect(Job job) {
+        synchronized (this) {
+            stop(job, ReviewJobState.CANCELLED,
+                    new ReviewErrorResponse(503, "ENGINE_UNAVAILABLE", "Chess engine is unavailable"));
+        }
+        settle(job);
     }
 
     private void expire(Job job) {
-        if (!job.state.terminal() && System.nanoTime() - job.deadlineNanos >= 0) timeout(job);
+        if (!job.state.terminal() && System.nanoTime() - job.deadlineNanos >= 0)
+            stop(job, ReviewJobState.TIMED_OUT,
+                    new ReviewErrorResponse(504, "JOB_TIMEOUT", "Review job deadline exceeded"));
     }
 
     private void stop(Job job, ReviewJobState state, ReviewErrorResponse error) {
         if (job.state.terminal()) return;
+        job.stopRequested = true;
         finish(job, state, error);
-        job.execution.cancel();
-        job.task.cancel(true);
-        workers.remove(job.task);
     }
 
     private void finish(Job job, ReviewJobState state, ReviewErrorResponse error) {
@@ -136,6 +224,28 @@ public class ReviewJobService implements AutoCloseable {
         job.finishedAt = Instant.now();
         job.finishedNanos = System.nanoTime();
         if (job.timeout != null) job.timeout.cancel(false);
+        active.remove(job);
+    }
+
+    /**
+     * Applies terminal side effects exactly once, outside the lifecycle monitor:
+     * interrupting a worker, killing native processes and completing a deferred
+     * response can all block or re-enter callbacks that need this monitor.
+     */
+    private void settle(Job job) {
+        synchronized (this) {
+            if (!job.state.terminal() || job.settled) return;
+            job.settled = true;
+        }
+        if (job.stopRequested) {
+            job.task.cancel(true);
+            workers.remove(job.task);
+            job.execution.cancel();
+        }
+        if (job.response != null) {
+            if (job.error == null) job.response.setResult(job.result);
+            else job.response.setErrorResult(new ReviewJobException(job.error));
+        }
     }
 
     private Job find(String id) {
@@ -163,16 +273,19 @@ public class ReviewJobService implements AutoCloseable {
     @Override
     @PreDestroy
     public void close() {
+        Set<Job> stopping;
         synchronized (this) {
             if (closed) return;
             closed = true;
-            for (Job job : jobs.values()) {
+            stopping = Set.copyOf(active);
+            for (Job job : stopping) {
                 stop(job, ReviewJobState.CANCELLED,
                         new ReviewErrorResponse(409, "JOB_CANCELLED", "Review job was cancelled"));
             }
-            workers.shutdownNow();
             timer.shutdownNow();
         }
+        stopping.forEach(this::settle);
+        workers.shutdownNow();
         try { workers.awaitTermination(3, TimeUnit.SECONDS); }
         catch (InterruptedException exception) { Thread.currentThread().interrupt(); }
     }
@@ -191,10 +304,23 @@ public class ReviewJobService implements AutoCloseable {
         ReviewErrorResponse error;
         FutureTask<Void> task;
         ScheduledFuture<?> timeout;
+        DeferredResult<GameAnalysisResponse> response;
+        boolean stopRequested;
+        boolean settled;
 
         Job(long deadlineMillis) {
-            deadlineAt = submittedAt.plusMillis(deadlineMillis);
-            deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(deadlineMillis);
+            this(deadlineMillis, System.nanoTime());
+        }
+
+        Job(long deadlineMillis, long startedNanos) {
+            deadlineNanos = startedNanos + TimeUnit.MILLISECONDS.toNanos(deadlineMillis);
+            deadlineAt = submittedAt.plusNanos(Math.max(0, deadlineNanos - System.nanoTime()));
+        }
+
+        /** Container timeout is a backstop; the admission timer owns the real deadline. */
+        long remainingMillis() {
+            long remaining = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+            return Math.max(1, remaining) + 1000;
         }
     }
 }

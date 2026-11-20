@@ -26,6 +26,7 @@ import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest
@@ -232,7 +233,7 @@ class GameReviewHttpIntegrationTest {
         when(engine.evaluate(anyString(), anyInt())).thenThrow(new InterruptedException(INTERNAL));
         try {
             expectError(review(PGN, 12), 503, "ENGINE_UNAVAILABLE", "Chess engine is unavailable");
-            assertTrue(Thread.currentThread().isInterrupted());
+            assertFalse(Thread.currentThread().isInterrupted(), "Worker interruption must not contaminate servlet threads");
         } finally {
             Thread.interrupted();
         }
@@ -245,8 +246,13 @@ class GameReviewHttpIntegrationTest {
     }
 
     private ResultActions review(String pgn, Integer depth) throws Exception {
-        return mvc.perform(post("/api/reviews/analyze").contentType(MediaType.APPLICATION_JSON)
+        ResultActions initial = mvc.perform(post("/api/reviews/analyze").contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(new GameReviewRequest(pgn, depth))));
+        if (initial.andReturn().getRequest().isAsyncStarted()) {
+            initial.andReturn().getAsyncResult(5000);
+            return mvc.perform(asyncDispatch(initial.andReturn()));
+        }
+        return initial;
     }
 
     private void expectError(ResultActions result, int status, String code, String message) throws Exception {

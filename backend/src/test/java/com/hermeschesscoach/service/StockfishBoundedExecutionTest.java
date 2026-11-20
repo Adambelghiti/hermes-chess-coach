@@ -19,6 +19,84 @@ class StockfishBoundedExecutionTest {
     private static final String OUTPUT = "uciok\nreadyok\ninfo depth 12 multipv 1 score cp 20 pv e2e4\nbestmove e2e4\n";
 
     @Test
+    void synchronousDeadlineKillsAndReapsRealNativeProcess() throws Exception {
+        CountDownLatch entered = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<Process> child = new java.util.concurrent.atomic.AtomicReference<>();
+        StockfishService engine = new StockfishService("unused", 10000) {
+            @Override protected Process startEngine() throws IOException {
+                Process process = new ProcessBuilder(System.getProperty("java.home") + "/bin/java",
+                        "-cp", System.getProperty("java.class.path"), HangingEngine.class.getName()).start();
+                child.set(process);
+                entered.countDown();
+                return process;
+            }
+        };
+        GameReviewService review = mock(GameReviewService.class);
+        when(review.analyzeGame("*", 12)).thenAnswer(call -> {
+            engine.evaluate(FEN, 12);
+            return new GameAnalysisResponse(0, List.of(), List.of());
+        });
+        try (ReviewJobService jobs = new ReviewJobService(review, 1, 1, 1000, 10, 10000)) {
+            var response = jobs.analyze(new GameReviewRequest("*", null));
+            assertTrue(entered.await(3, TimeUnit.SECONDS));
+            CountDownLatch completed = new CountDownLatch(1);
+            response.setResultHandler(value -> completed.countDown());
+            assertTrue(completed.await(3, TimeUnit.SECONDS));
+            assertEquals("JOB_TIMEOUT", assertInstanceOf(ReviewJobException.class, response.getResult()).error().code());
+            assertTrue(child.get().waitFor(3, TimeUnit.SECONDS));
+            assertFalse(child.get().isAlive());
+        } finally {
+            if (child.get() != null) child.get().destroyForcibly();
+        }
+    }
+
+    public static class HangingEngine {
+        public static void main(String[] arguments) throws Exception {
+            System.out.print("uciok\nreadyok\n");
+            System.out.flush();
+            Thread.sleep(60000);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void synchronousDeadlineBoundsCacheLockOrEnginePermitWaitWithoutKillingAsyncOwner(boolean sharedKey) throws Exception {
+        CountDownLatch entered = new CountDownLatch(1), gate = new CountDownLatch(1);
+        AtomicInteger starts = new AtomicInteger();
+        StockfishService engine = new StockfishService("unused", 5000, 1, 256, 300000) {
+            @Override protected Process startEngine() throws IOException {
+                starts.incrementAndGet();
+                entered.countDown();
+                try { return process(OUTPUT, gate, new CountDownLatch(0)); }
+                catch (Exception error) { throw new IOException(error); }
+            }
+        };
+        GameReviewService review = mock(GameReviewService.class);
+        CountDownLatch waiterEntered = new CountDownLatch(1);
+        when(review.analyzeGame(anyString(), anyInt())).thenAnswer(call -> {
+            boolean waiter = call.getArgument(0).equals("waiter");
+            if (waiter) waiterEntered.countDown();
+            engine.evaluate(FEN, waiter && !sharedKey ? 13 : 12);
+            return new GameAnalysisResponse(0, List.of(), List.of());
+        });
+        try (ReviewJobService jobs = new ReviewJobService(review, 2, 2, 5000, 10, 10000)) {
+            String owner = jobs.submit(new GameReviewRequest("owner", 12)).id();
+            assertTrue(entered.await(2, TimeUnit.SECONDS));
+            var waiter = jobs.analyze(new GameReviewRequest("waiter", 12),
+                    System.nanoTime() - TimeUnit.MILLISECONDS.toNanos(4500));
+            assertTrue(waiterEntered.await(2, TimeUnit.SECONDS));
+            CountDownLatch complete = new CountDownLatch(1);
+            waiter.setResultHandler(value -> complete.countDown());
+            assertTrue(complete.await(2, TimeUnit.SECONDS));
+            assertEquals("JOB_TIMEOUT", assertInstanceOf(ReviewJobException.class, waiter.getResult()).error().code());
+            assertEquals(1, gate.getCount(), "Waiter timeout must not kill owner's native process");
+            gate.countDown();
+            ReviewJobServiceTest.await(() -> jobs.status(owner).state() == ReviewJobState.SUCCEEDED);
+            assertEquals(1, starts.get());
+        } finally { gate.countDown(); }
+    }
+
+    @Test
     void shouldCoalesceConcurrentIdenticalEvaluationsAndSeparateDepthAndModes() throws Exception {
         AtomicInteger starts = new AtomicInteger();
         StockfishService engine = engine(starts, 256, 300000, new CountDownLatch(0), new CountDownLatch(0));
