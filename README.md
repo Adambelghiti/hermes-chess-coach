@@ -1,82 +1,28 @@
-\# Hermes Chess Coach
+# Hermes Chess Coach
 
+Java 21 / Spring Boot backend for Chess.com imports, PGN/FEN replay, bounded
+Stockfish reviews, Chess.com-inspired move classifications and player statistics.
+Angular integration is planned; no frontend work is part of backend finalization.
 
+## Backend guides
 
-A full-stack chess analysis and coaching application built with Java, Spring Boot, and Angular.
+- [Local setup, Docker and production deployment](docs/backend-deployment.md)
+- [API schemas and Angular integration contract](docs/backend-api.md)
+- [Authentication, ownership, CORS and caller quotas](docs/backend-security.md)
+- [Resource safety, health and metrics](docs/backend-operations.md)
+- [Async review lifecycle and limits](docs/asynchronous-game-reviews.md)
+- [Player statistics](docs/player-performance-statistics.md)
+- [Brilliant approximation and calibration limitations](docs/brilliant-calibration.md)
 
+Run tests: `cd backend` then `./mvnw clean verify` (Windows: `./mvnw.cmd clean verify`).
+Install Stockfish and set `STOCKFISH_PATH` to enable real-engine tests. Starting
+the application requires externally configured `HERMES_AUTH_TOKENS`; see the
+deployment guide for secure, generated development credentials.
 
+The Docker build uses digest-pinned Java 21 images, installs Linux Stockfish,
+and runs as a non-root user. `docker compose up --build -d` requires token hashes
+in the environment and binds only to loopback. Never expose Tomcat directly to
+the Internet; TLS and hosting timeout/connection controls remain required.
 
-\## Project goals
-
-
-
-\- Import games from Chess.com
-
-\- Replay games on an interactive chessboard
-
-\- Analyze positions using Stockfish
-
-\- Classify moves and highlight mistakes
-
-\- Generate personalized coaching reports
-
-\- Track recurring weaknesses and player progress
-
-
-
-\## Technology stack
-
-
-
-\- Backend: Java and Spring Boot
-
-\- Frontend: Angular and TypeScript
-
-\- Chess engine: Stockfish (UCI)
-
-\- Database: PostgreSQL (planned)
-
-\- Testing: JUnit, Mockito, and frontend tests
-
-
-
-\## Project status
-
-
-
-\*\*Phase 0 — Repository initialization\*\*
-
-
-
-The application is being rebuilt incrementally as a learning and portfolio project.
-
-
-
-\## Planned structure
-
-
-
-\- `backend/` — Spring Boot REST API and analysis engine
-
-\- `frontend/` — Angular user interface
-
-\- `docs/` — Architecture and technical decisions
-
-\- `examples/` — Sample chess games for development and testing
-
-
-
-\## Development approach
-
-
-
-Features are implemented incrementally, with tests, documentation, and descriptive Git commits.
-
-
-
-\## Disclaimer
-
-
-
-This is an independent educational project and is not affiliated with Chess.com.
-
+This independent project is not affiliated with Chess.com. Brilliant labels are
+approximations, not reproductions of proprietary Chess.com classifications.

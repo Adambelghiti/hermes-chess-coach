@@ -1,0 +1,138 @@
+# Backend setup and deployment
+
+## Local Windows development
+
+Install JDK 21 and Stockfish. From the repository root in PowerShell, generate
+runtime-only credentials (do not paste output/secrets into source or tickets):
+
+```powershell
+$token = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
+$hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($token))).ToLowerInvariant()
+$env:HERMES_AUTH_TOKENS = "developer:USER:$hash"
+$env:HERMES_CORS_ORIGINS = 'http://localhost:4200'
+$env:STOCKFISH_PATH = 'D:\tools\stockfish\stockfish.exe' # replace with your installation
+cd backend
+.\mvnw.cmd clean verify
+.\mvnw.cmd spring-boot:run
+```
+
+In a second PowerShell session, supply the generated `$token` securely and call:
+
+```powershell
+Invoke-RestMethod http://localhost:8080/api/reviews/analyze -Method Post -Headers @{Authorization="Bearer $token"} -ContentType 'application/json' -Body '{"pgn":"[Result \"*\"]\n\n1. e4 e5 *","depth":8}'
+```
+
+Linux/macOS: set the same authentication variables using your secret manager,
+set `STOCKFISH_PATH` (for example `/usr/games/stockfish` after installing the
+distro package), then `cd backend && ./mvnw clean verify && ./mvnw spring-boot:run`.
+The Maven wrapper pins Maven 3.10.0. Tests generate their own ephemeral credentials
+and do not need production credentials. Real-engine tests may skip when the
+configured executable is absent; inspect the test report, not just build exit status.
+
+## Docker / Compose (repository root)
+
+With `HERMES_AUTH_TOKENS` already set to identity hashes:
+
+```powershell
+docker compose config --quiet
+docker compose up --build -d
+docker compose ps
+curl.exe --fail http://localhost:8080/actuator/health/readiness
+python scripts/container-smoke.py
+docker compose down
+```
+
+The smoke script independently generates temporary credentials and starts/removes
+its own random-port, read-only container. It exercises real-engine sync/async
+review parity, ownership, authentication, readiness/liveness and the non-root UID.
+It is also run by CI. No PGN fixture or calibration directory is copied into the
+Docker context: `.dockerignore` is an allowlist of Maven files and backend sources.
+
+Multi-stage build uses digest-pinned Temurin JDK/JRE 21 Ubuntu Noble images;
+runtime installs the distribution's compatible Stockfish, not a Windows binary.
+This engine is **not promised to be Stockfish 19** used by the calibration report.
+Record `docker run --rm --entrypoint dpkg-query hermes-chess-coach:local -W stockfish`
+with deployment evidence. Apt repositories/security fixes evolve: this is a
+repeatable build recipe, not a bit-for-bit hermetic archive. For immutable
+promotion, build once, scan, and deploy the resulting image digest. Rebuild with
+reviewed new base digests for security updates; keep Stockfish GPL notices/source
+availability obligations when redistributing the image. No engine binaries are
+committed to Git.
+
+Compose applies UID/GID 10001, read-only rootfs, 64 MiB tmpfs, no capabilities,
+no-new-privileges, init/reaping, 128 PID cap, rotated logs, 2 CPU and 1536 MiB memory.
+The JVM heap is capped at 50% of container memory, leaving space for two native
+engines, NNUE/hash, thread stacks and metaspace. Start with **2 CPUs / 1.5 GiB**;
+measure long-game workloads before reducing limits or raising quotas. The image
+has a JRE, no build tools/compiler, and a curl readiness healthcheck. Docker health
+is an observation, not an automatic restart-on-unhealthy policy.
+
+Jobs/results/counters are in-memory, lost on restart. No database, migration or
+volume is required. Do not scale replicas behind round-robin: ownership state,
+job lookup, quotas, caches and permits are instance-local.
+
+## Environment and safe defaults
+
+| Variable/property | Default / requirement |
+| --- | --- |
+| `HERMES_AUTH_TOKENS` | **Required**, `identity:USER:<sha256>` entries separated by `;`; OPS for metrics |
+| `HERMES_CORS_ORIGINS` | Empty; exact frontend origins, comma separated |
+| `STOCKFISH_PATH` | `stockfish` on PATH locally; `/usr/games/stockfish` in image |
+| `SPRING_PROFILES_ACTIVE` | `production` in image; no profile disables auth |
+| `HERMES_RATE_REQUESTS_PER_MINUTE` | 240 per identity |
+| `HERMES_RATE_REVIEWS_PER_MINUTE` | 12 review attempts per identity |
+| `REVIEW_MAX_ACTIVE_PER_CALLER` | 2 queued/running sync+async |
+| `REVIEW_MAX_PLIES` | 512 |
+| `JAVA_TOOL_OPTIONS` | Image: 50% heap, exit on OOM; keep native-memory headroom |
+
+Other Spring properties, defaults and units are listed in
+[async limits](asynchronous-game-reviews.md) and [operations](backend-operations.md).
+Override via a protected external Spring config file or `SPRING_APPLICATION_JSON`
+from your hosting secret/config facility; never commit it. Compose intentionally
+passes only auth/CORS; add other settings explicitly to its environment block if
+needed. Store raw bearer tokens in a secret manager, not Compose/YAML files.
+Hashes are also sensitive operational configuration. Container administrators
+can inspect environment values; this is not isolation from the host operator.
+
+## Reverse proxy and hosting acceptance
+
+`deploy/nginx.conf` is an example inside nginx's `http {}` context. Replace the
+hostname/certificate paths; provision valid TLS certificates externally. The
+proxy permits `/api/` only, buffers request bodies, caps bytes, limits per-IP
+connections/requests, uses idle header/body timeouts and bounds upstream waits.
+Actuator remains private via loopback/SSH tunnel. Nginx errors may be HTML, not
+review JSON. Configure your frontend to handle non-JSON network/proxy failures.
+
+**Important:** `client_body_timeout` is an idle timeout between reads, not an
+absolute upload timeout. Your hosting load balancer must enforce an absolute
+body deadline (recommended 15s), TLS handshake/header deadlines and aggregate
+connection limits. A drip-fed body can otherwise occupy proxy resources
+indefinitely within the idle timeout. Do not silently claim protection from
+all slow clients. Validate these controls at the actual hosting boundary.
+
+Do not publish port 8080 beyond loopback. Apply firewall, log/disk quotas and
+container CPU/memory/PID limits. Keep health and OPS metrics private. A readiness
+probe performs cached bounded UCI startup, not a full search; liveness is independent.
+Rotate/revoke credentials by updating hashes and restarting; no automatic token
+expiry or self-service account administration is provided.
+
+## Verification / CI
+
+`.github/workflows/backend.yml` uses SHA-pinned supported checkout/setup-java,
+read-only repository permissions, Java 21, distro Stockfish, full `clean verify`,
+Docker build and the real API smoke script. No deployment or image push occurs.
+No formatter/static analyzer was previously configured; CI checks whitespace,
+compiles and runs tests rather than introducing a broad formatting rewrite.
+Check hosted Actions after push: local verification cannot prove GitHub runner
+availability or network access to Maven Central/JitPack. Dependency versions are
+managed by Boot 4.1.2; chesslib remains pinned at 1.3.7. A new CVE feed/image scanner
+is a release-operations responsibility; a code security review is not a CVE scan.
+
+Production release remains **NO-GO until** real TLS/proxy absolute deadlines,
+firewall and deployment-specific load/memory tests are verified. Successful local
+tests/container smoke establish MVP functionality, not blanket hosting readiness.
+
+References: [Dockerfile](https://docs.docker.com/reference/dockerfile/),
+[Compose services](https://docs.docker.com/reference/compose-file/services/),
+[nginx core timeouts](https://nginx.org/en/docs/http/ngx_http_core_module.html),
+[Actions security](https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions).

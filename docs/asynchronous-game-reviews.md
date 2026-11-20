@@ -6,6 +6,10 @@ errors. Internally it is an MVC deferred response, so a waiting review releases
 its servlet thread. The job API uses the same `{ "pgn": "...", "depth": 12 }`
 request.
 
+All API calls now require bearer authentication. Job status/results/cancellation
+enforce ownership; see [security](backend-security.md), [operations](backend-operations.md)
+and the consolidated [API contract](backend-api.md).
+
 Synchronous reviews share the job worker pool, queue, deadline, cancellation
 context and engine limits. They are not stored in the job registry, so completed
 synchronous traffic cannot consume `review.jobs.max-retained` capacity and never
@@ -160,11 +164,9 @@ Tomcat connector defaults and the `maxPostSize` scope are documented at
 
 - This is intentionally in-memory and single-instance: restarts lose jobs and
   results; multi-instance deployments require sticky routing or shared storage.
-- No authentication, ownership model or rate limiting exists. IDs act as bearer
-  capabilities: anyone with an ID can retrieve/cancel that job. Keep this API
-  behind trusted access controls/TLS, avoid logging IDs, and add authenticated
-  ownership checks before using it as a multi-user public service. There is no
-  endpoint listing jobs or accepting caller-selected IDs.
+- Stateless bearer authentication, job ownership and per-caller quotas are
+  enforced. No endpoint lists jobs or accepts caller-selected IDs. Tokens are
+  operator-provisioned, not a self-service account system.
 - Bounds limit review/process counts, not total result bytes or engine output-line
   size. The existing PGN length limit is after decoding; the raw JSON cap applies
   before it. Reverse proxies and ingress controllers must still enforce their own
@@ -177,12 +179,12 @@ Tomcat connector defaults and the `maxPostSize` scope are documented at
 - Results are retained only in memory and only until their TTL or oldest-first
   eviction under retention pressure. A client holding an ID can receive 404
   `JOB_NOT_FOUND` earlier than `review.jobs.retention-millis`; fetch results
-  promptly and do not treat IDs as durable storage. Because submissions are
-  unauthenticated, any caller can accelerate oldest-first eviction for other
-  clients; add authentication and per-caller quotas before multi-tenant use.
+  promptly and do not treat IDs as durable storage. Authenticated callers still
+  share the global retention pool within their quotas.
 - Java parsing/analysis is cooperatively cancellable between stages/positions;
   arbitrary non-interruptible CPU code cannot be forcibly stopped safely. Workers
   remain occupied until such code exits; no replacement workers exceed the cap.
   Native termination/reaping is best-effort if the OS fails to kill a process.
-- Add protected operational metrics and correlation IDs. No job retry, progress
+- Protected low-cardinality operational metrics are available; see the operations
+  guide. No job retry, progress
   percentage, durable delivery guarantee, or request-level idempotency is claimed.

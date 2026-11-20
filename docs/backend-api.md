@@ -1,0 +1,132 @@
+# Backend architecture and frontend API contract
+
+Java 21 / Spring Boot 4.1.2; JSON over HTTP. All `/api/**` endpoints require
+`Authorization: Bearer <token>`. See [security](backend-security.md) for provisioning,
+ownership, CORS and quotas. No Angular implementation is included.
+
+## Architecture
+
+Controllers handle transport. `ReviewJobService` owns shared admission, caller
+ownership, workers, queue, timers, cancellation and bounded result retention.
+`GameReviewService` orchestrates PGN replay and analysis. `PgnParsingService` and
+`ChessPositionService` validate/replay using chesslib 1.3.7. `StockfishService`
+owns process permits, UCI lifecycle, deadlines, cache and coalescing.
+`MoveAnalysisService` calculates expected points/loss; `AdvancedMoveAnalysisService`
+integrates sacrifice/Brilliant evidence. SEE and bounded retained-offer proofs
+provide tactical evidence; common-root validation keeps Brilliant decisions
+separate from ordinary independent evaluations. Statistics aggregate by side.
+`ChessComService` is a fixed-host bounded upstream adapter, not an arbitrary URL proxy.
+
+## Endpoints
+
+| Method/path | Success body |
+| --- | --- |
+| GET `/api/coach/status` | `{application,status,engine,version}`; legacy static status, **not** operational readiness |
+| GET `/api/players/{username}` | `{username,title,url}` (nullable Chess.com fields) |
+| GET `/api/players/{username}/archives` | `{archives: string[]}` |
+| GET `/api/players/{username}/games/{year}/{month}` | `{games: [{url,pgn,timeClass,white,black}]}`; side is `{username,rating,result}` |
+| POST `/api/reviews/analyze` | 200 `GameAnalysisResponse` below; waits for complete review |
+| POST `/api/reviews/jobs` | 202 job snapshot plus `Location` header |
+| GET `/api/reviews/jobs/{id}` | 200 job snapshot; owner only |
+| GET `/api/reviews/jobs/{id}/result` | 200 unwrapped `GameAnalysisResponse`; owner only |
+| DELETE `/api/reviews/jobs/{id}` | 200 snapshot; owner-only idempotent cancellation |
+| GET `/actuator/health/liveness` | anonymous status-only health |
+| GET `/actuator/health/readiness` | anonymous status-only health; 503 when DOWN |
+| GET `/actuator/health`, `/actuator/metrics`, `/actuator/metrics/{name}` | OPS only |
+
+Player names: 1–25 ASCII letters/digits/underscore/hyphen. Archive year 2000–2100,
+month 1–12. Upstream absent resource returns 404; failure/overload returns 503.
+Player endpoint errors use Spring's sanitized error body, unlike review errors.
+
+Both review POSTs accept `{ "pgn": "[Result \"*\"]\n\n1. e4 e5 *", "depth": 8 }`.
+`pgn` must be a nonblank string, at most 10,000 characters. `depth` is an optional
+integer, default 12, range 8–16; quoted/fractional values are rejected. JSON is
+capped at 65,536 bytes. Default maximum expanded history is 512 plies. Custom
+starting positions use PGN `[SetUp "1"]` and `[FEN "..."]` headers; there is no
+separate public FEN/search endpoint. Bad FEN, illegal moves and unsupported PGN
+fail as INVALID_PGN. Result-only PGNs are valid zero-move games. One review is
+one game, not a batch importer.
+
+## Review response (unchanged)
+
+```text
+GameAnalysisResponse {
+  moveCount: integer,
+  positions: string[],                      // replayed FENs
+  moves: AnalyzedMoveResponse[],
+  statistics: {white: PlayerStatisticsResponse, black: PlayerStatisticsResponse}
+}
+AnalyzedMoveResponse {
+  move: {ply, moveNumber, color, playerName, playerRating, uci, san, beforeFen, afterFen},
+  analysis: {bestMove, beforeEvaluation, afterEvaluation, beforeMateIn, afterMateIn,
+             centipawnLoss, beforeExpectedPoints, afterExpectedPoints,
+             expectedPointsLoss, classification},
+  brilliantDetails: {brilliant: boolean, reason: string, sacrificeValue: integer|null}|null
+}
+PlayerStatisticsResponse {
+  color: string, playerName: string|null, playerRating: integer|null,
+  moveCount: integer, classificationCounts: map<classification,integer>,
+  centipawnLossCount: integer, averageCentipawnLoss: number|null,
+  expectedPointsLossCount: integer, averageExpectedPointsLoss: number|null
+}
+```
+
+Classifications: `BRILLIANT`, `BEST`, `EXCELLENT`, `GOOD`, `INACCURACY`, `MISTAKE`,
+`BLUNDER`. Ply is one-based; color is `WHITE`/`BLACK`. Missing PGN names/ratings
+remain null. UCI identifies engine/played moves; SAN is display notation.
+Raw centipawn/mate evaluations are side-to-move-relative: `beforeEvaluation`
+is the mover's score and `afterEvaluation` is the opponent's score. Negate the
+after score when comparing from the mover's perspective; do not assume a
+White-relative display. Expected points/loss already use the mover's perspective.
+Mate scores may leave CP/loss null. Never treat null as zero.
+Statistics use valid-loss denominators, not blindly total moves; empty averages
+are null and classification-count keys include all enum values.
+See [statistics details](player-performance-statistics.md).
+
+## Async workflow and errors
+
+Submit, retain the returned ID/Location, poll status about once per second, fetch
+the result after SUCCEEDED, stop polling on any terminal state. Snapshot fields:
+`id`, `state`, ISO-8601 `submittedAt`, nullable `startedAt`/`finishedAt`, `deadlineAt`,
+nullable `error`. States: QUEUED → RUNNING → SUCCEEDED/FAILED/CANCELLED/TIMED_OUT;
+queued work may terminate without running. No partial result/progress promise.
+Cancellation cannot rewrite a completed outcome. Polling/result/cancellation
+require the original identity, even for OPS. Jobs disappear on restart, expire
+10 minutes after completion, or may be evicted sooner under retention pressure.
+
+Review/security errors: `{status: integer, code: string, message: string}`.
+Handle by HTTP status/code, not message text:
+
+| HTTP | Codes |
+| --- | --- |
+| 400 | INVALID_REQUEST, INVALID_PGN |
+| 401 | UNAUTHORIZED |
+| 403 | JOB_FORBIDDEN, FORBIDDEN |
+| 404 | JOB_NOT_FOUND |
+| 409 | JOB_NOT_READY, JOB_CANCELLED |
+| 413 | REVIEW_BODY_TOO_LARGE |
+| 429 | RATE_LIMITED (Retry-After), CALLER_JOB_QUOTA |
+| 503 | REVIEW_QUEUE_FULL, REVIEW_JOB_CAPACITY, REVIEW_UNAVAILABLE, ENGINE_UNAVAILABLE |
+| 504 | JOB_TIMEOUT, ENGINE_TIMEOUT |
+| 500 | INTERNAL_ERROR |
+
+Proxy/firewall rejection bodies need not use this schema. Invalid request fields
+are rejected before async admission; parsing/engine errors can occur after 202,
+then appear in the snapshot and result endpoint. Do not retry non-idempotent
+submissions blindly after a connection failure: request-level idempotency is not
+implemented. Honor Retry-After and avoid using intermediary caches for reviews.
+
+## Analysis limitations
+
+Brilliant classification is **Chess.com-inspired, not a reproduction of proprietary
+Chess.com logic**. SEE is same-square heuristic; retained offers use bounded
+mate-in-one compensation proofs. Finite depth/roots and conservative evidence
+checks can miss moves. Small calibration samples do not establish general
+accuracy. Engine versions can change scores/classifications. See
+[calibration](brilliant-calibration.md) for the measured Stockfish 19 results.
+Public depth is 8–16; internal depth-20 calibration does not expand the HTTP API.
+Each evaluation supplies a FEN, not a complete UCI game-history move list;
+repetition/game-history-aware engine evaluation is therefore incomplete despite
+retaining FEN clocks. Expected points use an approximate centipawn sigmoid, not
+rating-calibrated win probabilities. Cancellation is cooperative for Java work,
+with best-effort native cleanup; logical completion need not mean immediate OS exit.

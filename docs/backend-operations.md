@@ -90,8 +90,10 @@ limits at the reverse proxy/load balancer. The application bounds simultaneous
 body readers and bytes but cannot reliably impose a socket-level absolute timeout
 while a blocking servlet body read is in progress. Whole-review deadlines include
 that time **once body reading completes**. The deployment example buffers bodies
-before forwarding them, with a proxy request deadline; bypassing the proxy loses
-that protection.
+before forwarding them and limits idle body/header reads. Nginx's body timeout
+is **between reads**, not an absolute upload deadline: the hosting load balancer
+must impose an absolute request-body deadline (for example 15s) as well. Bypassing
+the proxy loses even the idle/connection protections.
 
 Memory, CPU and PID cgroups plus log rotation/disk quotas are hosting duties.
 Jobs/results are in-memory and non-durable, and an evicted/expired ID returns 404.
