@@ -67,7 +67,7 @@ class BrilliantMoveServiceTest {
                 "f3e5",
                 List.of(
                         new EngineLine(
-                                1, 15, 50, null,
+                                1, 15, Math.max(50, alternativeScore + 10), null,
                                 List.of("f3e5")
                         ),
                         new EngineLine(
@@ -147,6 +147,7 @@ class BrilliantMoveServiceTest {
                 );
 
         assertFalse(result.brilliant());
+        assertEquals("An alternative move was already winning", result.reason());
     }
 
     @Test

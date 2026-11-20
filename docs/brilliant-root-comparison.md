@@ -22,6 +22,11 @@ analysis, not the separate Brilliant comparison. There is no HTTP schema change.
 The comparison result (depth, searches, root lines and quality) is available
 internally and in the explicit benchmark below.
 
+Final policy/calibration audit: [brilliant-calibration.md](brilliant-calibration.md).
+Plain SEE candidates now also require an exact played root in their existing
+MultiPV frame and cannot override contradictory/losing root quality with
+optimistic independent scores. This is a rejection guard, not an extra re-search.
+
 Candidate detection now precedes independent quality gates so a pessimistic
 single-PV score cannot prevent discovery of a verified offer. This adds board/
 SEE work for moves previously rejected early, **not** engine work for ordinary

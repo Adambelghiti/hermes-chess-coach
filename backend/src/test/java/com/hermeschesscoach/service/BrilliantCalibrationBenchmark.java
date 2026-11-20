@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -41,8 +43,13 @@ class BrilliantCalibrationBenchmark {
                 "calibration.depth", 15
         );
 
-        StockfishService stockfishService =
-                new StockfishService(stockfishPath);
+        AtomicInteger processes = new AtomicInteger();
+        StockfishService stockfishService = new StockfishService(stockfishPath) {
+            @Override protected Process startEngine() throws java.io.IOException {
+                processes.incrementAndGet();
+                return super.startEngine();
+            }
+        };
 
         ExpectedPointsService pointsService =
                 new ExpectedPointsService();
@@ -132,6 +139,8 @@ class BrilliantCalibrationBenchmark {
                     directory.resolve(filename)
             );
 
+            int processesBefore = processes.get();
+            long started = System.nanoTime();
             AnalyzedMoveResponse result =
                     calibrationService.analyzePosition(
                             pgn, ply, depth
@@ -217,12 +226,13 @@ class BrilliantCalibrationBenchmark {
             System.out.println(
                     "Brilliant details: " + result.brilliantDetails()
             );
+            System.out.printf("Engine processes for case: %d | elapsed ms: %d%n", processes.get() - processesBefore,
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
 
             System.out.println("----------------------------------------");
         }
 
         int positives = truePositives + falseNegatives;
-        int predicted = truePositives + falsePositives;
         int negatives = trueNegatives + falsePositives;
 
         assertTrue(
@@ -237,19 +247,15 @@ class BrilliantCalibrationBenchmark {
         System.out.println("False positives: " + falsePositives);
         System.out.println("True negatives: " + trueNegatives);
         System.out.println("False negatives: " + falseNegatives);
+        System.out.println("Engine processes total: " + processes.get());
 
-        if (positives > 0) {
-            System.out.printf(
-                    "Recall: %.2f%%%n",
-                    100.0 * truePositives / positives
-            );
-        }
-
-        if (predicted > 0 && negatives > 0) {
-            System.out.printf(
-                    "Precision on labeled sample: %.2f%%%n",
-                    100.0 * truePositives / predicted
-            );
-        }
+        var metrics = new BrilliantCalibrationMetrics(truePositives, falsePositives, trueNegatives, falseNegatives);
+        System.out.println("Samples: " + metrics.total() + " (" + positives + " positive, " + negatives + " negative)");
+        System.out.println("Recall: " + BrilliantCalibrationMetrics.percentage(metrics.recall()));
+        System.out.println("Precision on labeled sample: " + BrilliantCalibrationMetrics.percentage(metrics.precision()));
+        System.out.println("False-positive rate on labeled sample: " + BrilliantCalibrationMetrics.percentage(metrics.falsePositiveRate()));
+        System.out.println("Accuracy on labeled sample: " + BrilliantCalibrationMetrics.percentage(metrics.accuracy()));
+        System.out.println("Source: user-supplied manifest labels, not revalidated through Chess.com's private classifier.");
+        System.out.println("Small development sample, not held-out/general accuracy; excludes analytical policy controls.");
     }
 }

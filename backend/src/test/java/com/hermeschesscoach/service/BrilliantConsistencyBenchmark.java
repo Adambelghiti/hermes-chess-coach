@@ -17,6 +17,48 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Explicit opt-in live calibration; default Maven tests use deterministic transcripts/mocks. */
 class BrilliantConsistencyBenchmark {
     @Test
+    void measureAnonymousAnalyticalControlsSeparatelyFromExternalLabels() throws Exception {
+        String executable = System.getenv().getOrDefault("STOCKFISH_PATH", "D:/tools/stockfish/stockfish.exe");
+        assertTrue(Files.isRegularFile(Path.of(executable)), "Stockfish executable not found");
+        var material = new MaterialEvaluationService();
+        var sacrifices = new SacrificeDetectionService(new StaticExchangeService(material), material);
+        var points = new ExpectedPointsService();
+        var engine = new MeasuredEngine(executable);
+        var analysis = new GameAnalysisService(engine, new MoveAnalysisService(), points);
+        var advanced = new AdvancedMoveAnalysisService(engine, sacrifices, new BrilliantMoveService(points, material));
+        var retained = RetainedOfferDetectionTest.rfe1();
+        var alreadyWinning = BrilliantPolicyFixtures.move("5r1k/6pp/4Q2N/8/8/8/Q7/K7 w - - 0 1", "e6g8", 1500);
+        var preExisting = BrilliantPolicyFixtures.move(retained.afterFen().replace(" b ", " w "), "a2a3", 1500);
+        var controls = List.of(BrilliantPolicyFixtures.direct(), BrilliantPolicyFixtures.indirect(),
+                BrilliantPolicyFixtures.unsound(), alreadyWinning, preExisting,
+                BrilliantPolicyFixtures.exchange(800), BrilliantPolicyFixtures.exchange(2400));
+        var names = List.of("direct-smothered-mate", "indirect-clearance", "unsound-queen-offer",
+                "already-winning", "pre-existing-compensation", "exchange-rating-800", "exchange-rating-2400");
+        System.out.println("ANALYTICAL CONTROLS: legal/tactical fixtures, not verified Chess.com labels; excluded from real-game metrics.");
+        for (int i = 0; i < controls.size(); i++) {
+            var move = controls.get(i);
+            int initialProcesses = engine.searches.size();
+            long initialNodes = engine.nodes();
+            long start = System.nanoTime();
+            var independent = analysis.analyzeMove(move.beforeFen(), move.afterFen(), 15);
+            int beforeAdvanced = engine.searches.size();
+            long beforeAdvancedNodes = engine.nodes();
+            var result = advanced.analyzeAdvancedMove(move, independent, 15);
+            System.out.printf("CONTROL %s | before=%s after=%s beforeMate=%s afterMate=%s EP-loss=%.9f | final=%s details=%s%n",
+                    names.get(i), independent.beforeEvaluation(), independent.afterEvaluation(), independent.beforeMateIn(),
+                    independent.afterMateIn(), independent.expectedPointsLoss(), result.analysis().classification(), result.brilliantDetails());
+            System.out.println("CONTROL candidates=" + sacrifices.detectSacrifices(move));
+            System.out.printf("CONTROL work: totalProcesses=%d nodes=%d extraProcesses=%d extraNodes=%d ms=%d%n",
+                    engine.searches.size() - initialProcesses, engine.nodes() - initialNodes,
+                    engine.searches.size() - beforeAdvanced, engine.nodes() - beforeAdvancedNodes,
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
+            if (names.get(i).equals("unsound-queen-offer") || names.get(i).equals("pre-existing-compensation")) {
+                assertNotEquals(MoveClassification.BRILLIANT, result.analysis().classification());
+            }
+        }
+    }
+
+    @Test
     void measureDepth15And20WithoutPrescribingALabel() throws Exception {
         String executable = System.getenv().getOrDefault("STOCKFISH_PATH", "D:/tools/stockfish/stockfish.exe");
         assertTrue(Files.isRegularFile(Path.of(executable)), "Stockfish executable not found");

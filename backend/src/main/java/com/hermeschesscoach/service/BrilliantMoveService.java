@@ -130,6 +130,12 @@ public class BrilliantMoveService {
             );
         }
 
+        // Fail closed on corrupt/missing quality evidence; NaN bypasses ordered comparisons.
+        if (!validPoints(analysis.beforeExpectedPoints()) || !validPoints(analysis.afterExpectedPoints())
+                || !validPoints(analysis.expectedPointsLoss())) {
+            return new BrilliantMoveResponse(false, "Invalid expected-points evidence", netSacrifice);
+        }
+
         // Require a move that is close to the engine's best choice.
         if (analysis.expectedPointsLoss() > MAX_POINTS_LOSS) {
             return new BrilliantMoveResponse(
@@ -159,6 +165,20 @@ public class BrilliantMoveService {
                     "Insufficient alternative move information",
                     netSacrifice
             );
+        }
+
+        // Plain SEE candidates must not ignore completed roots that contradict
+        // optimistic independent scores. Verified retained offers already pass
+        // common-root quality here; neither path may infer a missing played score.
+        EngineLine played = alternatives.lines().stream()
+                .filter(line -> line.moves().getFirst().equals(move.uci())).findFirst().orElse(null);
+        if (played == null) {
+            return new BrilliantMoveResponse(false, "Missing played-root evidence", netSacrifice);
+        }
+        double playedPoints = calculateLinePoints(played);
+        double rootLoss = Math.max(0.0, calculateLinePoints(alternatives.lines().getFirst()) - playedPoints);
+        if (rootLoss > MAX_POINTS_LOSS || playedPoints < MIN_AFTER_POINTS) {
+            return new BrilliantMoveResponse(false, "Root comparison does not support a sound near-best sacrifice", netSacrifice);
         }
 
         double bestAlternativePoints = 0.0;
@@ -195,5 +215,9 @@ public class BrilliantMoveService {
                 "Sound material sacrifice",
                 netSacrifice
         );
+    }
+
+    private boolean validPoints(double points) {
+        return Double.isFinite(points) && points >= 0.0 && points <= 1.0;
     }
 }
