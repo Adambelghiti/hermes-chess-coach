@@ -176,18 +176,175 @@ class ReviewJobServiceTest {
     }
 
     @Test
-    void shouldBoundRetentionAndExpireTerminalJobs() throws Exception {
+    void shouldEvictOldestTerminalResultInsteadOfRejectingNewWork() throws Exception {
         when(review.analyzeGame("*", 12)).thenReturn(result);
-        try (ReviewJobService jobs = jobs(1, 1, 5000, 1, 1000)) {
-            String id = jobs.submit(new GameReviewRequest("*", 12)).id();
-            await(() -> jobs.status(id).state() == ReviewJobState.SUCCEEDED);
+        try (ReviewJobService jobs = jobs(1, 1, 5000, 1, 60000)) {
+            String first = jobs.submit(new GameReviewRequest("*", 12)).id();
+            await(() -> jobs.status(first).state() == ReviewJobState.SUCCEEDED);
+            String second = jobs.submit(new GameReviewRequest("*", 12)).id();
+            await(() -> jobs.status(second).state() == ReviewJobState.SUCCEEDED);
+            assertEquals(404, assertThrows(ReviewJobException.class,
+                    () -> jobs.status(first)).error().status());
+            assertSame(result, jobs.result(second));
+        }
+    }
+
+    @Test
+    void shouldEvictByFinishOrderRatherThanSubmissionOrder() throws Exception {
+        CountDownLatch slowStarted = new CountDownLatch(1);
+        CountDownLatch releaseSlow = new CountDownLatch(1);
+        when(review.analyzeGame("slow", 12)).thenAnswer(invocation -> {
+            slowStarted.countDown();
+            assertTrue(releaseSlow.await(5, TimeUnit.SECONDS));
+            return result;
+        });
+        when(review.analyzeGame("fast", 12)).thenReturn(result);
+        try (ReviewJobService jobs = jobs(2, 2, 5000, 2, 60000)) {
+            String slow = jobs.submit(new GameReviewRequest("slow", 12)).id();
+            assertTrue(slowStarted.await(2, TimeUnit.SECONDS));
+            String fast = jobs.submit(new GameReviewRequest("fast", 12)).id();
+            await(() -> jobs.status(fast).state() == ReviewJobState.SUCCEEDED);
+            releaseSlow.countDown();
+            await(() -> jobs.status(slow).state() == ReviewJobState.SUCCEEDED);
+
+            String newest = jobs.submit(new GameReviewRequest("fast", 12)).id();
+            await(() -> jobs.status(newest).state() == ReviewJobState.SUCCEEDED);
+
+            // The earlier-finishing record goes first even though it was submitted later.
+            assertEquals(404, assertThrows(ReviewJobException.class,
+                    () -> jobs.status(fast)).error().status());
+            assertEquals(ReviewJobState.SUCCEEDED, jobs.status(slow).state());
+            assertSame(result, jobs.result(slow));
+            assertEquals(ReviewJobState.SUCCEEDED, jobs.status(newest).state());
+        } finally { releaseSlow.countDown(); }
+    }
+
+    @Test
+    void shouldPreserveActiveReviewsAndRejectOnlyWhenEverySlotIsActive() throws Exception {
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        when(review.analyzeGame("*", 12)).thenAnswer(invocation -> {
+            entered.countDown();
+            assertTrue(release.await(5, TimeUnit.SECONDS));
+            return result;
+        });
+        try (ReviewJobService jobs = jobs(1, 1, 5000, 1, 60000)) {
+            String running = jobs.submit(new GameReviewRequest("*", 12)).id();
+            assertTrue(entered.await(2, TimeUnit.SECONDS));
             assertEquals("REVIEW_JOB_CAPACITY", assertThrows(ReviewJobException.class,
                     () -> jobs.submit(new GameReviewRequest("*", 12))).error().code());
+            assertEquals(ReviewJobState.RUNNING, jobs.status(running).state());
+            release.countDown();
+            await(() -> jobs.status(running).state() == ReviewJobState.SUCCEEDED);
+
+            String replacement = jobs.submit(new GameReviewRequest("*", 12)).id();
+            await(() -> jobs.status(replacement).state() == ReviewJobState.SUCCEEDED);
+            assertEquals(404, assertThrows(ReviewJobException.class,
+                    () -> jobs.status(running)).error().status());
+        } finally { release.countDown(); }
+    }
+
+    @Test
+    void shouldEvictTerminalResultsWithoutTouchingActiveWork() throws Exception {
+        CountDownLatch runningStarted = new CountDownLatch(1);
+        CountDownLatch releaseRunning = new CountDownLatch(1);
+        when(review.analyzeGame("done", 12)).thenReturn(result);
+        when(review.analyzeGame("running", 12)).thenAnswer(invocation -> {
+            runningStarted.countDown();
+            assertTrue(releaseRunning.await(5, TimeUnit.SECONDS));
+            return result;
+        });
+        when(review.analyzeGame("new", 12)).thenReturn(result);
+        try (ReviewJobService jobs = jobs(2, 2, 5000, 2, 60000)) {
+            String done = jobs.submit(new GameReviewRequest("done", 12)).id();
+            await(() -> jobs.status(done).state() == ReviewJobState.SUCCEEDED);
+            String running = jobs.submit(new GameReviewRequest("running", 12)).id();
+            assertTrue(runningStarted.await(2, TimeUnit.SECONDS));
+
+            String fresh = jobs.submit(new GameReviewRequest("new", 12)).id();
+            await(() -> jobs.status(fresh).state() == ReviewJobState.SUCCEEDED);
+
+            assertEquals(404, assertThrows(ReviewJobException.class,
+                    () -> jobs.status(done)).error().status());
+            assertEquals(ReviewJobState.RUNNING, jobs.status(running).state());
+            releaseRunning.countDown();
+            await(() -> jobs.status(running).state() == ReviewJobState.SUCCEEDED);
+            assertSame(result, jobs.result(running));
+        } finally { releaseRunning.countDown(); }
+    }
+
+    @Test
+    void shouldRejectQueueSaturationWithoutDisturbingAdmittedReviews() throws Exception {
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        when(review.analyzeGame(anyString(), anyInt())).thenAnswer(invocation -> {
+            entered.countDown();
+            assertTrue(release.await(5, TimeUnit.SECONDS));
+            return result;
+        });
+        try (ReviewJobService jobs = jobs(1, 1, 5000, 100, 60000)) {
+            String running = jobs.submit(new GameReviewRequest("running", 12)).id();
+            assertTrue(entered.await(2, TimeUnit.SECONDS));
+            String queued = jobs.submit(new GameReviewRequest("queued", 12)).id();
+            assertEquals(ReviewJobState.QUEUED, jobs.status(queued).state());
+
+            assertEquals("REVIEW_QUEUE_FULL", assertThrows(ReviewJobException.class,
+                    () -> jobs.submit(new GameReviewRequest("excess", 12))).error().code());
+            assertEquals(ReviewJobState.RUNNING, jobs.status(running).state());
+            assertEquals(ReviewJobState.QUEUED, jobs.status(queued).state());
+
+            release.countDown();
+            await(() -> jobs.status(queued).state() == ReviewJobState.SUCCEEDED);
+            verify(review, never()).analyzeGame("excess", 12);
+        } finally { release.countDown(); }
+    }
+
+    @Test
+    void shouldExpireTerminalResultsAfterRetentionAndAllowResubmission() throws Exception {
+        when(review.analyzeGame("*", 12)).thenReturn(result);
+        try (ReviewJobService jobs = jobs(1, 1, 5000, 10, 50)) {
+            String id = jobs.submit(new GameReviewRequest("*", 12)).id();
+            await(() -> jobs.status(id).state() == ReviewJobState.SUCCEEDED);
             await(() -> {
                 try { jobs.status(id); return false; }
                 catch (ReviewJobException exception) { return exception.error().status() == 404; }
             });
-            jobs.submit(new GameReviewRequest("*", 12));
+            String next = jobs.submit(new GameReviewRequest("*", 12)).id();
+            await(() -> jobs.status(next).state() == ReviewJobState.SUCCEEDED);
+            assertSame(result, jobs.result(next));
+        }
+    }
+
+    @Test
+    void shouldKeepOneConsistentOutcomeWhenCancellationRacesCompletion() throws Exception {
+        int rounds = 40;
+        CyclicBarrier[] gates = new CyclicBarrier[rounds];
+        when(review.analyzeGame(anyString(), anyInt())).thenAnswer(invocation -> {
+            gates[Integer.parseInt(invocation.getArgument(0))].await(5, TimeUnit.SECONDS);
+            return result;
+        });
+        try (ReviewJobService jobs = jobs(2, 8, 5000, 100, 60000)) {
+            for (int round = 0; round < rounds; round++) {
+                gates[round] = new CyclicBarrier(2);
+                String id = jobs.submit(new GameReviewRequest(Integer.toString(round), 12)).id();
+                await(() -> jobs.status(id).state() == ReviewJobState.RUNNING);
+
+                gates[round].await(5, TimeUnit.SECONDS); // release the worker into completion
+                ReviewJobResponse cancellation = jobs.cancel(id);
+                await(() -> jobs.status(id).state().terminal());
+
+                ReviewJobState outcome = jobs.status(id).state();
+                assertEquals(outcome, cancellation.state());
+                assertTrue(outcome == ReviewJobState.SUCCEEDED || outcome == ReviewJobState.CANCELLED,
+                        "Unexpected terminal state " + outcome);
+                if (outcome == ReviewJobState.SUCCEEDED) {
+                    assertSame(result, jobs.result(id));
+                } else {
+                    assertEquals("JOB_CANCELLED", assertThrows(ReviewJobException.class,
+                            () -> jobs.result(id)).error().code());
+                }
+                assertEquals(outcome, jobs.cancel(id).state(), "Repeated cancellation must be idempotent");
+            }
         }
     }
 

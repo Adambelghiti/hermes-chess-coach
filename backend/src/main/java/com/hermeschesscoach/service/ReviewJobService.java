@@ -56,12 +56,15 @@ public class ReviewJobService implements AutoCloseable {
         synchronized (this) {
             purge();
             if (closed) throw failure(503, "REVIEW_UNAVAILABLE", "Review jobs are unavailable");
-            if (jobs.size() >= maxJobs)
+            // Retention pressure is resolved by evicting a terminal record. Only
+            // retained work counts: synchronous reviews are active but never stored.
+            if (jobs.size() >= maxJobs && !hasTerminalJob())
                 throw failure(503, "REVIEW_JOB_CAPACITY", "Review job retention capacity reached");
             job = new Job(deadlineMillis);
             job.task = new FutureTask<>(() -> { run(job, request.pgn(), depth); return null; });
             jobs.put(job.id, job);
             enqueue(job);
+            evictOldestTerminal();
             response = snapshot(job);
         }
         settle(job);
@@ -259,6 +262,28 @@ public class ReviewJobService implements AutoCloseable {
     private synchronized void purge() {
         long now = System.nanoTime();
         jobs.values().removeIf(job -> job.state.terminal() && now - job.finishedNanos >= retentionNanos);
+    }
+
+    private boolean hasTerminalJob() {
+        for (Job job : jobs.values()) if (job.state.terminal()) return true;
+        return false;
+    }
+
+    /**
+     * Evicts the oldest finished records when a submission would exceed the
+     * retention bound. Active work is never evicted: admission above guarantees
+     * that a terminal record exists whenever this method has work to do.
+     */
+    private void evictOldestTerminal() {
+        while (jobs.size() > maxJobs) {
+            Job oldest = null;
+            for (Job candidate : jobs.values()) {
+                if (!candidate.state.terminal()) continue;
+                if (oldest == null || candidate.finishedNanos < oldest.finishedNanos) oldest = candidate;
+            }
+            if (oldest == null) return; // only active records remain; they stay retrievable
+            jobs.remove(oldest.id);
+        }
     }
 
     private ReviewJobResponse snapshot(Job job) {
