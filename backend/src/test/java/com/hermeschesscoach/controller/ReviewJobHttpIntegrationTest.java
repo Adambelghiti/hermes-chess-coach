@@ -68,6 +68,22 @@ class ReviewJobHttpIntegrationTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"w", "b"})
+    void shouldPreserveEmptyCustomFenInAsyncResult(String side) throws Exception {
+        String fen = "7k/8/8/8/8/8/8/K7 " + side + " - - 7 10";
+        String id = submit("[SetUp \"1\"]\n[FEN \"" + fen + "\"]\n*");
+        awaitTerminal(id, "SUCCEEDED");
+        mvc.perform(get("/api/reviews/jobs/" + id + "/result"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.moveCount").value(0))
+                .andExpect(jsonPath("$.positions", hasSize(1)))
+                .andExpect(jsonPath("$.positions[0]").value(fen))
+                .andExpect(jsonPath("$.statistics.white.moveCount").value(0))
+                .andExpect(jsonPath("$.statistics.black.moveCount").value(0));
+        verifyNoInteractions(engine);
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"{", "{}", "{\"pgn\":\"*\",\"depth\":17}", "{\"pgn\":\"*\",\"depth\":12.5}"})
     void shouldRejectInvalidSubmissionsWithExistingErrorFormat(String body) throws Exception {
         mvc.perform(post("/api/reviews/jobs").contentType(MediaType.APPLICATION_JSON).content(body))

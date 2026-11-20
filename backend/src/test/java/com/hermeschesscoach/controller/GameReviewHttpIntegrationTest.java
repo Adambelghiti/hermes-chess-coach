@@ -137,6 +137,52 @@ class GameReviewHttpIntegrationTest {
         verifyNoInteractions(engine);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"w", "b"})
+    void shouldPreserveEmptySetUpFenAndStatistics(String side) throws Exception {
+        String fen = "7k/8/8/8/8/8/8/K7 " + side + " - - 7 10";
+        String pgn = "[SetUp \"1\"]\n[FEN \"" + fen + "\"]\n*";
+
+        review(pgn, 12)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.moveCount").value(0))
+                .andExpect(jsonPath("$.positions", hasSize(1)))
+                .andExpect(jsonPath("$.positions[0]").value(fen))
+                .andExpect(jsonPath("$.moves").isEmpty())
+                .andExpect(jsonPath("$.statistics.white.moveCount").value(0))
+                .andExpect(jsonPath("$.statistics.black.moveCount").value(0))
+                .andExpect(jsonPath("$.statistics.white.averageCentipawnLoss").value(nullValue()))
+                .andExpect(jsonPath("$.statistics.black.averageExpectedPointsLoss").value(nullValue()));
+        verifyNoInteractions(engine);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"w", "b"})
+    void shouldPreserveNonemptySetUpFenSideAndMoveNumbers(String side) throws Exception {
+        String fen = "7k/8/8/8/8/8/8/K7 " + side + " - - 7 10";
+        boolean blackFirst = side.equals("b");
+        String afterFirst = blackFirst ? "8/7k/8/8/8/8/8/K7 w - - 8 11" : "7k/8/8/8/8/8/1K6/8 b - - 8 10";
+        String afterLast = blackFirst ? "8/7k/8/8/8/8/1K6/8 b - - 9 11" : "8/7k/8/8/8/8/1K6/8 w - - 9 11";
+        String pgn = "[SetUp \"1\"]\n[FEN \"" + fen + "\"]\n"
+                + (blackFirst ? "10... Kh7 11. Kb2 *" : "10. Kb2 Kh7 *");
+
+        review(pgn, 12)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.moveCount").value(2))
+                .andExpect(jsonPath("$.positions", hasSize(3)))
+                .andExpect(jsonPath("$.positions[0]").value(fen))
+                .andExpect(jsonPath("$.positions[1]").value(afterFirst))
+                .andExpect(jsonPath("$.positions[2]").value(afterLast))
+                .andExpect(jsonPath("$.moves[0].move.color").value(blackFirst ? "BLACK" : "WHITE"))
+                .andExpect(jsonPath("$.moves[0].move.moveNumber").value(10))
+                .andExpect(jsonPath("$.moves[1].move.moveNumber").value(blackFirst ? 11 : 10))
+                .andExpect(jsonPath("$.statistics.white.moveCount").value(1))
+                .andExpect(jsonPath("$.statistics.black.moveCount").value(1));
+        verify(engine).evaluate(fen, 12);
+        verify(engine).evaluate(afterFirst, 12);
+        verify(engine).evaluate(afterLast, 12);
+    }
+
     @Test
     void shouldRejectExcessivelyNestedVariationsBeforeEngineWork() throws Exception {
         expectError(review("1. e4 " + "(1. d4 ".repeat(100) + ")".repeat(100) + " *", 12),

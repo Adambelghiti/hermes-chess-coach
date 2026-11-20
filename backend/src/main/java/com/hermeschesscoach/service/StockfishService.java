@@ -120,16 +120,21 @@ public class StockfishService {
 
         while ((line = reader.readLine()) != null) {
 
-            // Extract search information.
-            if (line.startsWith("info depth ")) {
+            // Bounds are not exact evaluations, just as in the MultiPV parser.
+            if (line.startsWith("info depth ")
+                    && !line.contains(" lowerbound")
+                    && !line.contains(" upperbound")) {
 
                 String[] parts = line.split("\\s+");
+                int scoreDepth = 0;
+                Integer scoreCentipawns = null;
+                Integer scoreMateIn = null;
 
                 for (int i = 0; i < parts.length - 1; i++) {
 
                     // Extract the search depth.
                     if (parts[i].equals("depth")) {
-                        depth = Integer.parseInt(parts[i+1]);
+                        scoreDepth = Integer.parseInt(parts[i+1]);
                     }
 
                     // Extract the evaluation score.
@@ -140,13 +145,20 @@ public class StockfishService {
                         int scoreValue = Integer.parseInt(parts[i+2]);
 
                         if (scoreType.equals("cp")) {
-                            centipawns = scoreValue;
-                            mateIn = null;
+                            scoreCentipawns = scoreValue;
+                            scoreMateIn = null;
                         } else if (scoreType.equals("mate")) {
-                            mateIn = scoreValue;
-                            centipawns = null;
+                            scoreMateIn = scoreValue;
+                            scoreCentipawns = null;
                         }
                     }
+                }
+                // Commit the score and its own depth together. Progress-only
+                // info must not relabel an earlier score as a deeper search.
+                if (scoreCentipawns != null || scoreMateIn != null) {
+                    centipawns = scoreCentipawns;
+                    mateIn = scoreMateIn;
+                    depth = scoreDepth;
                 }
             }
 

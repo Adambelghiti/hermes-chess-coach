@@ -23,8 +23,9 @@ public class ChessPositionService {
 
     public List<String> getPositionHistory(MoveList moves) {
 
-        // Create a board in its initial position.
+        // Start from the PGN's setup, including side to move and move counters.
         Board board = new Board();
+        board.loadFromFen(moves.getStartFen());
         List<String> positions = new ArrayList<>();
         // Store the initial FEN before applying moves.
         positions.add(board.getFen());

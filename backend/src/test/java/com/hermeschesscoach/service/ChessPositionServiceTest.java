@@ -1,11 +1,34 @@
 package com.hermeschesscoach.service;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import com.github.bhlangonijr.chesslib.move.MoveList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class ChessPositionServiceTest {
+
+    @ParameterizedTest
+    @ValueSource(strings = {"w", "b"})
+    void shouldPreserveEmptyCustomStartingPosition(String side) {
+        String fen = "7k/8/8/8/8/8/8/K7 " + side + " - - 7 10";
+        assertEquals(List.of(fen), new ChessPositionService().getPositionHistory(new MoveList(fen)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"w", "b"})
+    void shouldReplayMovesFromCustomStartingPosition(String side) throws Exception {
+        String fen = "7k/8/8/8/8/8/8/K7 " + side + " - - 7 10";
+        MoveList moves = new MoveList(fen);
+        moves.loadFromSan(side.equals("b") ? "Kh7 Kb2" : "Kb2 Kh7");
+
+        assertEquals(List.of(fen,
+                side.equals("b") ? "8/7k/8/8/8/8/8/K7 w - - 8 11" : "7k/8/8/8/8/8/1K6/8 b - - 8 10",
+                side.equals("b") ? "8/7k/8/8/8/8/1K6/8 b - - 9 11" : "8/7k/8/8/8/8/1K6/8 w - - 9 11"),
+                new ChessPositionService().getPositionHistory(moves));
+    }
 
     @Test
     void shouldReturnAllPositions() throws Exception {
