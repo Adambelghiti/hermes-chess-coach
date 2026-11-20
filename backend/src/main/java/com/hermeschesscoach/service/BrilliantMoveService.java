@@ -150,14 +150,9 @@ public class BrilliantMoveService {
 
         // Require reliable alternative move information.
         if (alternatives == null
+                || alternatives.lines() == null
                 || alternatives.lines().size() < 2
-                || alternatives.lines().stream().anyMatch(
-                line -> line.moves().isEmpty()
-                        || line.depth() != alternatives
-                        .lines().getFirst().depth()
-                        || (line.centipawns() == null
-                        && line.mateIn() == null)
-        )) {
+                || !RootMoveValidation.complete(move.beforeFen(), alternatives, 1, alternatives.lines().size(), List.of())) {
 
             return new BrilliantMoveResponse(
                     false,

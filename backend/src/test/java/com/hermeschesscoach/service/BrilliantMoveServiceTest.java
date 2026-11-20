@@ -173,6 +173,15 @@ class BrilliantMoveServiceTest {
     }
 
     @Test
+    void shouldRejectDuplicateAlternativeRoots() {
+        MultiPvResponse duplicates = new MultiPvResponse("f3e5", List.of(
+                new EngineLine(1, 15, 50, null, List.of("f3e5")),
+                new EngineLine(2, 15, 40, null, List.of("f3e5"))));
+        assertFalse(service.evaluateBrilliantMove(createMove(1500), createAnalysis(0.53, 0.52),
+                createCandidates(300), duplicates).brilliant());
+    }
+
+    @Test
     void shouldRejectMissingAlternatives() {
 
         BrilliantMoveResponse result =

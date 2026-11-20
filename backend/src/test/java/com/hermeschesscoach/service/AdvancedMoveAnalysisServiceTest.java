@@ -145,7 +145,7 @@ class AdvancedMoveAnalysisServiceTest {
     }
 
     @Test
-    void shouldSkipSacrificeDetectionForBlunder()
+    void shouldPreserveBlunderWithoutVerifiedTacticalCandidate()
             throws Exception {
 
         MoveAnalysisResponse blunder =
@@ -173,11 +173,8 @@ class AdvancedMoveAnalysisServiceTest {
 
         assertNull(result.brilliantDetails());
 
-        verifyNoInteractions(
-                sacrificeService,
-                stockfishService,
-                brilliantMoveService
-        );
+        verify(sacrificeService).detectSacrifices(move);
+        verifyNoInteractions(stockfishService, brilliantMoveService);
     }
 
     @Test
@@ -319,11 +316,8 @@ class AdvancedMoveAnalysisServiceTest {
                 result.analysis().classification()
         );
 
-        verifyNoInteractions(
-                sacrificeService,
-                stockfishService,
-                brilliantMoveService
-        );
+        verify(sacrificeService).detectSacrifices(move);
+        verifyNoInteractions(stockfishService, brilliantMoveService);
     }
 
     @Test

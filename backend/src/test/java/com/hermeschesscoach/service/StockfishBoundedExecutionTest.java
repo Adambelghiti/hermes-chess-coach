@@ -112,7 +112,7 @@ class StockfishBoundedExecutionTest {
         engine.evaluateMultiPv(FEN, 12, 3);
         engine.evaluateMultiPv(FEN, 12, 3);
         engine.evaluateMultiPv(FEN, 12, 2);
-        assertEquals(4, starts.get());
+        assertEquals(5, starts.get(), "Incomplete MultiPV results must not be cached");
     }
 
     @Test
@@ -157,6 +157,16 @@ class StockfishBoundedExecutionTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void shouldKillNativeProcessOnJobCancellationOrDeadline(boolean deadline) throws Exception {
+        assertNativeCleanup(deadline, false);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldKillTargetedSearchOnJobCancellationOrDeadline(boolean deadline) throws Exception {
+        assertNativeCleanup(deadline, true);
+    }
+
+    private void assertNativeCleanup(boolean deadline, boolean targeted) throws Exception {
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch killed = new CountDownLatch(1);
         CountDownLatch blocked = new CountDownLatch(1);
@@ -167,7 +177,8 @@ class StockfishBoundedExecutionTest {
         };
         GameReviewService review = mock(GameReviewService.class);
         when(review.analyzeGame("*", 12)).thenAnswer(invocation -> {
-            engine.evaluateMultiPv(FEN, 12, 3);
+            if (targeted) engine.evaluateRootMoves(FEN, 12, List.of("e2e4", "d2d4"));
+            else engine.evaluateMultiPv(FEN, 12, 3);
             return new GameAnalysisResponse(0, List.of(), List.of());
         });
         try (ReviewJobService jobs = new ReviewJobService(review, 1, 1, deadline ? 300 : 5000, 10, 10000)) {

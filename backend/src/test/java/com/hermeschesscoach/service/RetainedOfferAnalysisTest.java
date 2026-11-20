@@ -42,7 +42,7 @@ class RetainedOfferAnalysisTest {
     }
 
     @Test
-    void auditedDepth15LossStillFailsQualityGateDespiteProvedOffer() throws Exception {
+    void auditedDepth15DisagreementRequestsRootEvidenceButCannotUpgradeWithoutIt() throws Exception {
         var move = rfe1();
         assertEquals(1, sacrifices.detectSacrifices(move).size());
         var quality = analysis.analyzeEvaluations(
@@ -51,7 +51,21 @@ class RetainedOfferAnalysisTest {
         var result = advanced.analyzeAdvancedMove(move, quality, 15);
         assertEquals(MoveClassification.GOOD, result.analysis().classification());
         assertNull(result.brilliantDetails());
-        verifyNoInteractions(stockfish);
+        verify(stockfish).evaluateMultiPv(move.beforeFen(), 15, 3);
+        verifyNoMoreInteractions(stockfish);
+    }
+
+    @Test
+    void verifiedTacticCanRequestEvidenceEvenWhenIndependentAfterScoreLooksLosing() throws Exception {
+        var move = rfe1();
+        var quality = analysis.analyzeEvaluations(
+                new StockfishEvaluationResponse("h5f7", 932, null, 15),
+                new StockfishEvaluationResponse("g8e7", 100, null, 15));
+        var result = advanced.analyzeAdvancedMove(move, quality, 15);
+        assertEquals(quality.classification(), result.analysis().classification());
+        assertNull(result.brilliantDetails());
+        verify(stockfish).evaluateMultiPv(move.beforeFen(), 15, 3);
+        verifyNoMoreInteractions(stockfish);
     }
 
     @Test

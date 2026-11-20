@@ -30,13 +30,8 @@ public class AdvancedMoveAnalysisService {
             int depth)
             throws IOException, InterruptedException {
 
-        // Preserve the original analysis for brilliant detection.
-        if (analysis.expectedPointsLoss() > 0.02
-                || analysis.afterExpectedPoints() < 0.45) {
-
-            return createResult(move, analysis, null);
-        }
-
+        // Independent quality cannot veto a legally proved tactical offer before comparison.
+        // Moves without that proof keep the original quality gates and classification.
         List<SacrificeCandidate> candidates =
                 sacrificeService.detectSacrifices(move);
 
@@ -52,19 +47,27 @@ public class AdvancedMoveAnalysisService {
             return createResult(move, analysis, null);
         }
 
-        MultiPvResponse alternatives =
-                stockfishService.evaluateMultiPv(
-                        move.beforeFen(),
-                        depth,
-                        3
-                );
+        boolean verifiedTactics = candidates.stream().anyMatch(candidate -> !candidate.retainedOfferEvidence().isEmpty());
+        MoveAnalysisResponse quality = analysis;
+        MultiPvResponse alternatives;
+        if (verifiedTactics) {
+            BrilliantRootComparison.Result comparison = new BrilliantRootComparison(stockfishService)
+                    .compare(move, analysis, depth);
+            if (comparison.quality() == null) return createResult(move, analysis, null);
+            quality = comparison.quality();
+            alternatives = comparison.alternatives();
+        } else {
+            if (analysis.expectedPointsLoss() > 0.02 || analysis.afterExpectedPoints() < 0.45) {
+                return createResult(move, analysis, null);
+            }
+            alternatives = stockfishService.evaluateMultiPv(move.beforeFen(), depth, 3);
+        }
 
-        // Use the original analysis so existing Mockito
-        // stubs and brilliant evaluation remain consistent.
+        // Common-root quality is evidence for Brilliant only; keep ordinary metrics unchanged.
         BrilliantMoveResponse brilliant =
                 brilliantMoveService.evaluateBrilliantMove(
                         move,
-                        analysis,
+                        quality,
                         candidates,
                         alternatives
                 );

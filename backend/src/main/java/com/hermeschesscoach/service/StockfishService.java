@@ -237,13 +237,15 @@ public class StockfishService {
         while ((line = reader.readLine()) != null) {
 
             // Parse complete principal variations.
-            if (line.startsWith("info depth ")
-                    && line.contains(" pv ")
-                    && line.contains(" score ")
-                    && !line.contains(" lowerbound")
-                    && !line.contains(" upperbound")) {
+            if (line.startsWith("info depth ") && (line.contains(" score ") || line.contains(" pv "))) {
 
                 EngineLine engineLine = parseEngineLine(line);
+
+                // A later bound must invalidate a stale exact rank at this depth.
+                // Keep the rank/depth, but never expose the bound as an exact score.
+                if (engineLine != null && (line.contains(" lowerbound") || line.contains(" upperbound"))) {
+                    engineLine = new EngineLine(engineLine.rank(), engineLine.depth(), null, null, engineLine.moves());
+                }
 
                 if (engineLine != null) {
 
@@ -326,7 +328,7 @@ public class StockfishService {
             }
         }
 
-        return null;
+        return new EngineLine(rank, depth, centipawns, mateIn, List.copyOf(moves));
     }
 
     public MultiPvResponse evaluateMultiPv(
@@ -346,10 +348,41 @@ public class StockfishService {
 
         validateFen(fen);
         return cached(new EvaluationKey(fen, depth, variations),
-                () -> runEngine(fen, depth, variations, this::readMultiPv));
+                () -> checkedMultiPv(fen, depth, variations, List.of(),
+                        runEngine(fen, depth, variations, this::readMultiPv)));
+    }
+
+    /** One common-root search; searchmoves is validated, canonicalized, and part of the cache key. */
+    public MultiPvResponse evaluateRootMoves(String fen, int depth, List<String> roots)
+            throws IOException, InterruptedException {
+        ReviewExecution.checkpoint();
+        if (depth < 1 || depth > 20) throw new IllegalArgumentException("Depth must be between 1 and 20");
+        validateFen(fen);
+        if (roots == null || roots.size() < 2 || roots.size() > 5
+                || roots.stream().anyMatch(root -> root == null || !root.matches("[a-h][1-8][a-h][1-8][qrbn]?"))
+                || roots.stream().distinct().count() != roots.size()
+                || !RootMoveValidation.legalRoots(fen).containsAll(roots)) {
+            throw new IllegalArgumentException("Search requires two to five distinct legal roots");
+        }
+        List<String> selected = roots.stream().sorted().toList();
+        return cached(new EvaluationKey(fen, depth, selected.size(), selected),
+                () -> checkedMultiPv(fen, depth, selected.size(), selected,
+                        runEngine(fen, depth, selected.size(), selected, this::readMultiPv)));
+    }
+
+    private MultiPvResponse checkedMultiPv(String fen, int depth, int variations, List<String> roots,
+            MultiPvResponse response) throws InterruptedException {
+        ReviewExecution.checkpoint();
+        return RootMoveValidation.complete(fen, response, depth, variations, roots)
+                ? response : new MultiPvResponse(response.bestMove(), List.of());
     }
 
     private <T> T runEngine(String fen, int depth, int variations, EngineReader<T> read)
+            throws IOException, InterruptedException {
+        return runEngine(fen, depth, variations, List.of(), read);
+    }
+
+    private <T> T runEngine(String fen, int depth, int variations, List<String> roots, EngineReader<T> read)
             throws IOException, InterruptedException {
         ReviewExecution.checkpoint();
         if (!processPermits.tryAcquire(timeoutMillis, TimeUnit.MILLISECONDS)) {
@@ -376,7 +409,9 @@ public class StockfishService {
                     readUntil(reader, "readyok");
                     ReviewExecution.checkpoint();
                     sendCommand(writer, "position fen " + fen);
-                    sendCommand(writer, "go depth " + depth);
+                    // Stockfish requires searchmoves to be the final go option.
+                    sendCommand(writer, "go depth " + depth
+                            + (roots.isEmpty() ? "" : " searchmoves " + String.join(" ", roots)));
                     T result = read.read(reader);
                     ReviewExecution.checkpoint();
                     sendCommand(writer, "quit");
@@ -456,7 +491,11 @@ public class StockfishService {
         return false;
     }
 
-    private record EvaluationKey(String fen, int depth, int variations) {}
+    private record EvaluationKey(String fen, int depth, int variations, List<String> roots) {
+        EvaluationKey(String fen, int depth, int variations) {
+            this(fen, depth, variations, List.of());
+        }
+    }
     private record CacheEntry(Object value, long createdNanos) {}
     @FunctionalInterface
     private interface EngineCall<T> { T run() throws IOException, InterruptedException; }

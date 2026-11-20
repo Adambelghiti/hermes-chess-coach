@@ -77,18 +77,18 @@ all-acceptances requirement can deliberately miss valid sacrifices. The
 hypothetical pre-move opponent turn is a counterfactual comparison, not a legal
 continuation of the actual game.
 
-Existing quality, rating, net-material and alternative-winning gates are not
-relaxed. In particular, the audited Stockfish 19 depth-15 scores (+932 before,
-+769 after from White's perspective) still give about 0.0389 expected-points
-loss, above the 0.02 gate: the pipeline remains GOOD despite the new candidate.
-An integration test uses controlled qualifying engine scores to verify that a
-proved retained offer can pass through the real Brilliant service; this is not
-a claim that live depth-15 calibration now labels the move BRILLIANT.
+Quality, rating, net-material and alternative-winning thresholds are not relaxed.
+The original Stockfish 19 depth-15 scores (+932 before, +769 after from White's
+perspective) still give about 0.0389 independent expected-points loss. Verified
+offers now receive a separate bounded [common-root comparison](brilliant-root-comparison.md)
+before that independent quality result can veto Brilliant detection. The
+original scores/loss statistics remain unchanged. See that document for live
+depth-15/20 results and additional engine-work measurements.
 
 Expected points still use a rating-independent sigmoid, before/after engine
-searches can disagree, and MultiPV validation and winning-position thresholds
-retain the limitations identified in the audit. Chess.com label parity is not
-guaranteed.
+searches can disagree, and winning-position thresholds remain heuristic. MultiPV
+validation is now strict; finite root selection/depth still limit certainty.
+Chess.com label parity is not guaranteed.
 
 Run `.\mvnw.cmd clean test` from `backend/` in PowerShell. The new
 `RetainedOfferDetectionTest`, `RetainedOfferSearchTest`, and
