@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { ShellComponent } from './layout/shell/shell';
+import { authGuard } from './core/auth.guard';
 
 export const routes: Routes = [
   {
@@ -9,6 +10,7 @@ export const routes: Routes = [
   {
     path: '',
     component: ShellComponent,
+    canActivate: [authGuard],
     children: [
       {
         path: '',
@@ -17,7 +19,6 @@ export const routes: Routes = [
     ]
   },
   {
-    path: '**',
-    redirectTo: ''
+    path: '**', redirectTo: ''
   }
 ];
