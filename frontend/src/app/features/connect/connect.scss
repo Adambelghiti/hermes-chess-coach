@@ -1,0 +1,35 @@
+.connect-container {
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #1a1a1a; /* Deep ink background */
+  color: white;
+}
+.card {
+  background: #2a2a2a;
+  padding: 2rem;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+  max-width: 400px;
+}
+input {
+  padding: 0.75rem;
+  border-radius: 4px;
+  border: 1px solid #444;
+  background: #111;
+  color: white;
+}
+button {
+  padding: 0.75rem;
+  background: #cd7f32; /* Bronze accent */
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  &:disabled { opacity: 0.5; cursor: not-allowed; }
+}
+.error { color: #ff6b6b; font-size: 0.875rem; }

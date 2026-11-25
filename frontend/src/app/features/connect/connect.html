@@ -1,0 +1,23 @@
+<div class="connect-container">
+    <div class="card">
+        <h1>Hermes Chess Coach</h1>
+        <p>Enter the token operator </p>
+    </div>
+
+    <input 
+    type="password"
+    placeholder="Token..."
+    [ngModel]="tokenInput()"
+    (ngModelChange)="tokenInput.set($event)"
+    (keyup.enter)="onConnect()"
+    />
+
+    @if (errorMsg()){
+        <p class="error"> {{errorMsg()}} </p>
+    }
+
+    <button (click)="onConnect()" [disabled]="isLoading() || !tokenInput()">
+        {{ isLoading() ? 'Connection...' : 'Connect'}}
+    </button>
+
+</div>

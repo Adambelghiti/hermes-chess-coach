@@ -29,3 +29,6 @@ data/runs/
 # Operating system
 .DS_Store
 Thumbs.db
+
+# Other
+examples/calibration/
