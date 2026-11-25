@@ -1,0 +1,51 @@
+<div class="import-container">
+  <h1>Import a Game</h1>
+
+  <!-- Barre d'onglets -->
+  <div class="tabs">
+    <button 
+      [class.active]="activeTab() === 'pgn'" 
+      (click)="activeTab.set('pgn')">
+      Paste PGN
+    </button>
+    <button 
+      [class.active]="activeTab() === 'player'" 
+      (click)="activeTab.set('player')">
+      Chess.com Player
+    </button>
+  </div>
+
+  <!-- Contenu de l'onglet PGN -->
+  @if (activeTab() === 'pgn') {
+    <div class="tab-content">
+      <p>Paste the PGN (Portable Game Notation) of the game you want to review.</p>
+      <textarea 
+        rows="10" 
+        placeholder="[Event &quot;...&quot;]&#10;1. e4 e5 2. Nf3 Nc6..."
+        [ngModel]="pgnInput()"
+        (ngModelChange)="pgnInput.set($event)">
+      </textarea>
+      
+      <button class="btn-primary" (click)="validatePgn()">Validate & Preview</button>
+
+      <!-- Affichage du statut -->
+      @if (pgnStatus()) {
+        <div class="status-message" [class.error]="pgnStatus()?.type === 'error'" [class.success]="pgnStatus()?.type === 'success'">
+          {{ pgnStatus()?.message }}
+        </div>
+      }
+    </div>
+  }
+
+  <!-- Contenu de l'onglet Joueur -->
+  @if (activeTab() === 'player') {
+    <div class="tab-content">
+      <p>Search for a Chess.com player to browse their recent games.</p>
+      <div class="search-bar">
+        <input type="text" placeholder="Username (e.g. MagnusCarlsen)" />
+        <button class="btn-primary">Search</button>
+      </div>
+      <p class="hint">Player search will be connected to the backend in the next step.</p>
+    </div>
+  }
+</div>
