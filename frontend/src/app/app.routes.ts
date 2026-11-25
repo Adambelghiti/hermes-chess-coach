@@ -19,6 +19,11 @@ export const routes: Routes = [
     ]
   },
   {
+    path: 'import',
+    loadComponent: ()=> import('./features/import/import').then(m => m.ImportComponent)
+  }
+  ,
+  {
     path: '**', redirectTo: ''
   }
 ];
