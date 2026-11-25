@@ -3,6 +3,10 @@ import { ShellComponent } from './layout/shell/shell';
 
 export const routes: Routes = [
   {
+    path: 'connect',
+    loadComponent: ()=> import('./features/connect/connect').then( m => m.ConnectComponent)
+  },
+  {
     path: '',
     component: ShellComponent,
     children: [
@@ -11,5 +15,9 @@ export const routes: Routes = [
         loadComponent: () => import('./features/dashboard/dashboard').then(m => m.DashboardComponent)
       }
     ]
+  },
+  {
+    path: '**',
+    redirectTo: ''
   }
 ];
