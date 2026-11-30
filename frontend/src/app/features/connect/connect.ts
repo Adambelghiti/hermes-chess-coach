@@ -26,7 +26,7 @@ export class ConnectComponent {
     this.isLoading.set(true);
     this.errorMsg.set(null);
 
-    this.api.checkStatus(token).subscribe({
+    this.api.checkStatus().subscribe({
       next: ()=>{
         this.session.setToken(token);
         this.router.navigate(['/']);

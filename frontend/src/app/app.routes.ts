@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 import { ShellComponent } from './layout/shell/shell';
 import { authGuard } from './core/auth.guard';
+import { ReviewComponent } from './features/review/review';
 
 export const routes: Routes = [
   {
@@ -21,6 +22,10 @@ export const routes: Routes = [
   {
     path: 'import',
     loadComponent: ()=> import('./features/import/import').then(m => m.ImportComponent)
+  },
+  {
+    path: 'review',
+    loadComponent: ()=> import('./features/review/review').then(m=>m.ReviewComponent)
   }
   ,
   {
