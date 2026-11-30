@@ -1,5 +1,5 @@
-export interface JobResponse{
-    jobId: string;
+export interface ReviewJobResponse {
+    id: string;
 }
 
 export interface JobStatusResponse{
@@ -7,6 +7,7 @@ export interface JobStatusResponse{
 }
 
 export interface ReviewResult{
+    moveCount: number;
     positions: string[];
     moves: any[];
     statistics: any;

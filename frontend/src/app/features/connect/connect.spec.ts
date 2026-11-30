@@ -1,17 +1,17 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
-import { Connect } from './connect';
+import { ConnectComponent } from './connect';
 
 describe('Connect', () => {
-  let component: Connect;
-  let fixture: ComponentFixture<Connect>;
+  let component: ConnectComponent ;
+  let fixture: ComponentFixture<ConnectComponent >;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [Connect],
+      imports: [ConnectComponent ],
     }).compileComponents();
 
-    fixture = TestBed.createComponent(Connect);
+    fixture = TestBed.createComponent(ConnectComponent );
     component = fixture.componentInstance;
     await fixture.whenStable();
   });

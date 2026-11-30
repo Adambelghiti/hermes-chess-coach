@@ -1,17 +1,17 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
-import { Review } from './review';
+import { ReviewComponent } from './review';
 
 describe('Review', () => {
-  let component: Review;
-  let fixture: ComponentFixture<Review>;
+  let component: ReviewComponent;
+  let fixture: ComponentFixture<ReviewComponent>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [Review],
+      imports: [ReviewComponent],
     }).compileComponents();
 
-    fixture = TestBed.createComponent(Review);
+    fixture = TestBed.createComponent(ReviewComponent);
     component = fixture.componentInstance;
     await fixture.whenStable();
   });

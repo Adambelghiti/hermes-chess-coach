@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { JobResponse, JobStatusResponse, ReviewResult } from './api.types';
+import { ReviewJobResponse, JobStatusResponse, ReviewResult } from './api.types';
 
 @Injectable({ providedIn: 'root' })
 export class CoachApiService {
@@ -13,9 +13,9 @@ export class CoachApiService {
         return this.http.get(`${this.baseUrl}/coach/status`);
     }
 
-    startReviewJob(pgn: string, depth: number): Observable<JobResponse>{
+    startReviewJob(pgn: string, depth: number): Observable<ReviewJobResponse>{
         const body= { pgn, depth};
-        return this.http.post<JobResponse>(`${this.baseUrl}/reviews/jobs`, body);
+        return this.http.post<ReviewJobResponse>(`${this.baseUrl}/reviews/jobs`, body);
     }
 
     getJobStatus(jobId: string): Observable<JobStatusResponse>{
