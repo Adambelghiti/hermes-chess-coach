@@ -11,7 +11,6 @@ export type ReviewJobState =
     | 'CANCELLED'
     | 'TIMED_OUT';
 
-/** Error envelope returned by the backend for both HTTP failures and failed jobs. */
 export interface ReviewError {
     status: number;
     code: string;
@@ -24,9 +23,41 @@ export interface JobStatusResponse {
     error?: ReviewError | null;
 }
 
+export interface MoveAnalysis {
+    bestMove: string;
+    beforeEvaluation: number | null;
+    afterEvaluation: number | null;
+    centipawnLoss: number | null;
+    classification: 'BRILLIANT' | 'BEST' | 'EXCELLENT' | 'GOOD' | 'INACCURACY' | 'MISTAKE' | 'BLUNDER' | 'BOOK' | null;
+}
+
+export interface AnalyzedMove {
+  move: {
+    ply: number;
+    moveNumber: number;
+    color: 'WHITE' | 'BLACK';
+    san: string;
+    uci: string;
+    beforeFen: string;
+    afterFen: string;
+  };
+  analysis: MoveAnalysis | null;
+}
+
+export interface PlayerStatistics {
+  color: 'WHITE' | 'BLACK';
+  playerName: string;
+  moveCount: number;
+  averageCentipawnLoss: number | null;
+  classificationCounts: Record<string, number>;
+}
+
 export interface ReviewResult {
-    moveCount: number;
-    positions: string[];
-    moves: any[];
-    statistics: any;
+  moveCount: number;
+  positions: string[];
+  moves: AnalyzedMove[];
+  statistics: {
+    white: PlayerStatistics;
+    black: PlayerStatistics;
+  };
 }
