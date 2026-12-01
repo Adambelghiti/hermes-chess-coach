@@ -23,7 +23,7 @@ export class ReviewStore {
 
     this.api.startReviewJob(pgn, depth).subscribe({
       next: (res) => {
-        this.jobId.set(res.id); // On utilise "id"
+        this.jobId.set(res.id); 
         this.status.set('queued');
         this.pollJobStatus(res.id);
       },
@@ -98,5 +98,11 @@ export class ReviewStore {
     }
 
     return message;
+  }
+  resumeAnalysis(jobId: string){
+    this.jobId.set(jobId);
+    this.status.set('queued');
+    this.errorMsg.set(null);
+    this.pollJobStatus(jobId);
   }
 }

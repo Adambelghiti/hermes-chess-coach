@@ -1,7 +1,7 @@
-import { Component, inject, OnInit, computed } from '@angular/core';
+import { Component, inject, OnInit } from '@angular/core';
 import { ReviewStore } from '../../state/review.store';
 import { JsonPipe } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { RouterLink,ActivatedRoute  } from '@angular/router';
 
 @Component({
   selector: 'app-review',
@@ -11,8 +11,12 @@ import { RouterLink } from '@angular/router';
 })
 export class ReviewComponent implements OnInit {
   public reviewStore = inject(ReviewStore);
+  private route= inject(ActivatedRoute);
 
   ngOnInit() {
-    // Si on rafraîchit la page, on peut récupérer le jobId depuis l'URL (plus tard)
+    const id= this.route.snapshot.paramMap.get('id');
+    if(id && id!== 'current'){
+      this.reviewStore.resumeAnalysis(id);
+    }
   }
 }
