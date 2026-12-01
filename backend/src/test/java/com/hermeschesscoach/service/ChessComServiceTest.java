@@ -163,4 +163,37 @@ class ChessComServiceTest {
 
         server.verify();
     }
+
+    @Test
+    void shouldNormalizeUsernamesBeforeCallingChessCom() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server =
+                MockRestServiceServer.bindTo(builder).build();
+
+        server.expect(
+                requestTo("https://api.chess.com/pub/player/magnuscarlsen")
+        ).andRespond(withSuccess("""
+                {"username":"magnuscarlsen","title":"GM","url":"https://www.chess.com/member/MagnusCarlsen"}
+                """, MediaType.APPLICATION_JSON));
+        server.expect(
+                requestTo("https://api.chess.com/pub/player/magnuscarlsen/games/archives")
+        ).andRespond(withSuccess("""
+                {"archives":[]}
+                """, MediaType.APPLICATION_JSON));
+        server.expect(
+                requestTo("https://api.chess.com/pub/player/magnuscarlsen/games/2026/11")
+        ).andRespond(withSuccess("""
+                {"games":[]}
+                """, MediaType.APPLICATION_JSON));
+
+        ChessComService service = new ChessComService(builder);
+
+        assertEquals("magnuscarlsen",
+                service.getPlayer("MagnusCarlsen").username());
+        assertEquals(0, service.getArchives("MagnusCarlsen").archives().size());
+        assertEquals(0,
+                service.getMonthlyGames("MagnusCarlsen", 2026, 11).games().size());
+
+        server.verify();
+    }
 }

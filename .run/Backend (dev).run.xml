@@ -1,0 +1,15 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Backend (dev)" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot">
+    <option name="ACTIVE_PROFILES" value="dev" />
+    <module name="backend" />
+    <option name="SPRING_BOOT_MAIN_CLASS" value="com.hermeschesscoach.BackendApplication" />
+    <envs>
+      <env name="SPRING_PROFILES_ACTIVE" value="dev" />
+      <!-- Change this if Stockfish lives elsewhere on your machine. -->
+      <env name="STOCKFISH_PATH" value="D:\tools\stockfish\stockfish.exe" />
+    </envs>
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

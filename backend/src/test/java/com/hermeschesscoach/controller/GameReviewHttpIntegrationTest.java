@@ -114,9 +114,23 @@ class GameReviewHttpIntegrationTest extends com.hermeschesscoach.AuthenticatedBa
     @ParameterizedTest
     @ValueSource(strings = {"not a PGN", "1. e4 e5 2. Bh6 *", "1. e4 {unclosed comment *",
             "[White \"Alice\"\n1. e4 *", "1. e4 (1. d4 *", "1. e4 *\nthis is not another game",
-            "[FEN \"not a fen\"]\n*", "[FEN \"8/8/8/8/8/8/8/8 w - - 0 1\"]\n*"})
+            "[FEN \"not a fen\"]\n*", "[FEN \"8/8/8/8/8/8/8/8 w - - 0 1\"]\n*",
+            "1. e5 *", "1. e4 e4 *", "1... e5 *", "1... e4 *"})
     void shouldRejectMalformedPgnUsingRealParser(String pgn) throws Exception {
         expectError(review(pgn, 12), 400, "INVALID_PGN", "PGN is malformed or contains illegal moves");
+        verifyNoInteractions(engine);
+    }
+
+    @Test
+    void shouldRejectUnsupportedMediaTypeAs415() throws Exception {
+        mvc.perform(post("/api/reviews/analyze")
+                        .contentType(MediaType.TEXT_PLAIN).content("{}"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.status").value(415))
+                .andExpect(jsonPath("$.code").value("UNSUPPORTED_MEDIA_TYPE"))
+                .andExpect(jsonPath("$.message").value("Content type must be application/json"))
+                .andExpect(jsonPath("$.*", hasSize(3)));
         verifyNoInteractions(engine);
     }
 

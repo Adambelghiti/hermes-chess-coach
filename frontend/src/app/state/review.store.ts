@@ -1,6 +1,6 @@
 import { Injectable, signal, inject } from '@angular/core';
 import { CoachApiService } from '../api/coach-api.service';
-import { JobStatusResponse, ReviewResult } from '../api/api.types';
+import { JobStatusResponse, ReviewError, ReviewResult } from '../api/api.types';
 import { timer, switchMap, takeWhile, catchError, of, Subject, takeUntil } from 'rxjs';
 
 @Injectable({ providedIn: 'root' })
@@ -52,7 +52,7 @@ export class ReviewStore {
           this.errorMsg.set('The analysis timed out on the server.');
         } else if (res.state === 'FAILED' || res.state === 'CANCELLED') {
           this.status.set('failed');
-          this.errorMsg.set('The analysis was cancelled or failed.');
+          this.errorMsg.set(this.explain(res.error, 'The analysis was cancelled or failed.'));
         } else {
           this.status.set('running');
         }
@@ -78,7 +78,25 @@ export class ReviewStore {
 
   private handleError(err: any) {
     this.status.set('failed');
-    const msg = err.error?.message || err.error?.code || 'An error occurred during analysis.';
-    this.errorMsg.set(msg);
+    this.errorMsg.set(this.explain(err?.error, 'An error occurred during analysis.'));
+  }
+
+  /**
+   * The backend reports failures as {status, code, message}; older/plain
+   * responses may be text. Always render a string, never an object.
+   */
+  private explain(reason: unknown, fallback: string): string {
+    if (typeof reason === 'string' && reason.trim()) return reason;
+
+    const error = (reason && typeof reason === 'object' ? reason : {}) as Partial<ReviewError>;
+    const message = typeof error.message === 'string' && error.message.trim()
+      ? error.message
+      : fallback;
+
+    if (error.code === 'ENGINE_UNAVAILABLE') {
+      return `${message} Set STOCKFISH_PATH to your Stockfish binary and restart the backend.`;
+    }
+
+    return message;
   }
 }

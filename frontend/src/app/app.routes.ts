@@ -1,12 +1,11 @@
 import { Routes } from '@angular/router';
 import { ShellComponent } from './layout/shell/shell';
 import { authGuard } from './core/auth.guard';
-import { ReviewComponent } from './features/review/review';
 
 export const routes: Routes = [
   {
     path: 'connect',
-    loadComponent: ()=> import('./features/connect/connect').then( m => m.ConnectComponent)
+    loadComponent: () => import('./features/connect/connect').then(m => m.ConnectComponent)
   },
   {
     path: '',
@@ -16,19 +15,17 @@ export const routes: Routes = [
       {
         path: '',
         loadComponent: () => import('./features/dashboard/dashboard').then(m => m.DashboardComponent)
+      },
+      {
+        path: 'import',
+        loadComponent: () => import('./features/import/import').then(m => m.ImportComponent)
+      },
+      {
+        // ⚠️ C'EST CETTE LIGNE QUI MANQUE PROBABLEMENT
+        path: 'review/:id', 
+        loadComponent: () => import('./features/review/review').then(m => m.ReviewComponent)
       }
     ]
   },
-  {
-    path: 'import',
-    loadComponent: ()=> import('./features/import/import').then(m => m.ImportComponent)
-  },
-  {
-    path: 'review',
-    loadComponent: ()=> import('./features/review/review').then(m=>m.ReviewComponent)
-  }
-  ,
-  {
-    path: '**', redirectTo: ''
-  }
+  { path: '**', redirectTo: '' }
 ];

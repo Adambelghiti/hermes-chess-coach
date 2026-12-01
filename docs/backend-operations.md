@@ -24,7 +24,8 @@ ownership and caller quotas apply before reading review bodies; see
   budget checked on reads, and a default 4 MiB response-byte cap before JSON
   allocation. A blocked read can extend the total budget by its read timeout.
   `chesscom.max-concurrent` permits 1–16 and `chesscom.max-response-bytes` permits
-  1 KiB–16 MiB. Large months fail safely rather than being silently truncated.
+  1 KiB–16 MiB. Large months fail safely with 502 `UPSTREAM_RESPONSE_TOO_LARGE`
+  rather than being silently truncated; connectivity failures remain 503.
 
 Every engine process explicitly uses one thread and 16 MiB hash. The process
 limit defaults to two, including readiness probes. Native NNUE memory is

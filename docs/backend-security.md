@@ -7,8 +7,12 @@ authentication, browser session, cookies, or password reset feature.
 
 ## Configuration (all profiles, including local development)
 
-`HERMES_AUTH_TOKENS` is mandatory. Missing/malformed configuration prevents
-startup; there is no insecure production fallback. Format:
+`HERMES_AUTH_TOKENS` is mandatory in every deployed environment. Missing or
+malformed configuration prevents startup; there is no production fallback. The
+single exception is an explicit local development switch: `hermes.auth.dev-token=true`
+(or the `dev` profile) generates a random token for that process, logs it once, and
+refuses to run when the `production` profile is active. Outside that switch the
+backend never creates credentials. Format:
 
 ```text
 alice:USER:<sha256-of-alice-token>;operations:OPS:<sha256-of-operations-token>
@@ -20,7 +24,9 @@ Never use human passwords as tokens. Each of at most 64 configured identities
 has a unique digest and a stable, operator-selected name (letters, digits,
 underscore/hyphen, 1–64 characters). USER can use APIs; OPS additionally accesses
 operational endpoints. OPS does **not** bypass job ownership. Constant-time
-digest comparisons are used; raw bearer tokens are neither stored nor logged.
+digest comparisons are used; raw bearer tokens are neither stored nor logged,
+except for the one-time generated development token described above. That token
+is ephemeral and must never be used outside a local development process.
 
 Send `Authorization: Bearer <raw-token>` on every API request. Invalid/missing
 authentication returns sanitized JSON 401 (`UNAUTHORIZED`), not a login redirect.

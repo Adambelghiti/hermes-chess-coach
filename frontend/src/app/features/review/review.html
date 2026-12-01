@@ -1,7 +1,7 @@
 <div class="review-container">
   <h1>Game Analysis</h1>
 
-  @if (reviewStore.status() === 'running' || reviewStore.status() === 'queued') {
+  @if (reviewStore.status() === 'submitting' || reviewStore.status() === 'running' || reviewStore.status() === 'queued') {
     <div class="loading-state">
       <div class="spinner"></div>
       <h2>Analyzing game...</h2>
@@ -10,7 +10,7 @@
     </div>
   }
 
-  @if (reviewStore.status() === 'failed') {
+  @if (reviewStore.status() === 'failed' || reviewStore.status() === 'timed_out') {
     <div class="error-state">
       <h2>Error</h2>
       <p>{{ reviewStore.errorMsg() }}</p>

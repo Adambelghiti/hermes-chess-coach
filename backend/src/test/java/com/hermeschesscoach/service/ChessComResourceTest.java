@@ -28,7 +28,7 @@ class ChessComResourceTest {
         server.expect(requestTo("https://api.chess.com/pub/player/player"))
                 .andRespond(withSuccess("{\"username\":\"" + "x".repeat(4 * 1024 * 1024 + 1) + "\"}", MediaType.APPLICATION_JSON));
         var error = assertThrows(ResponseStatusException.class, () -> new ChessComService(builder).getPlayer("player"));
-        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, error.getStatusCode());
-        assertEquals("Chess.com is unavailable", error.getReason());
+        assertEquals(HttpStatus.BAD_GATEWAY, error.getStatusCode());
+        assertEquals("Chess.com response exceeds the configured limit", error.getReason());
     }
 }

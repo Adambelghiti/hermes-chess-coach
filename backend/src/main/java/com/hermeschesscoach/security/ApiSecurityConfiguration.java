@@ -6,6 +6,8 @@ import jakarta.servlet.http.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -22,7 +24,13 @@ import java.util.List;
 
 @Configuration(proxyBeanMethods = false)
 public class ApiSecurityConfiguration {
-    @Bean ConfiguredTokens configuredTokens(@Value("${hermes.auth.tokens:}") String tokens) { return new ConfiguredTokens(tokens); }
+    @Bean ConfiguredTokens configuredTokens(
+            @Value("${hermes.auth.tokens:}") String tokens,
+            @Value("${hermes.auth.dev-token:false}") boolean devToken,
+            Environment environment) {
+        return new ConfiguredTokens(DevCredentials.resolve(
+                tokens, devToken, environment.acceptsProfiles(Profiles.of("production"))));
+    }
     @Bean ApiRateLimiter apiRateLimiter(ConfiguredTokens tokens,
             @Value("${hermes.rate.requests-per-minute:240}") int requests,
             @Value("${hermes.rate.reviews-per-minute:12}") int reviews) {

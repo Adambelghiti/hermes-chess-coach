@@ -22,12 +22,46 @@ In a second PowerShell session, supply the generated `$token` securely and call:
 Invoke-RestMethod http://localhost:8080/api/reviews/analyze -Method Post -Headers @{Authorization="Bearer $token"} -ContentType 'application/json' -Body '{"pgn":"[Result \"*\"]\n\n1. e4 e5 *","depth":8}'
 ```
 
+For a throwaway local run you can skip credential generation entirely by
+activating the `dev` profile. It generates a random process-only token, prints it
+once in the startup log, and is refused when the `production` profile is active:
+
+```powershell
+.\mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=dev
+```
+
+The token changes on every restart. Never use this profile in a deployment.
+
+The review endpoints need a real Stockfish binary. `stockfish.path` defaults to
+`stockfish`, so the command must be on `PATH`; otherwise every analysis finishes
+as `FAILED` with `ENGINE_UNAVAILABLE`. Set the binary explicitly for terminal
+runs:
+
+```powershell
+$env:STOCKFISH_PATH = 'D:\tools\stockfish\stockfish.exe' # replace with your installation
+.\mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=dev
+```
+
+In IntelliJ IDEA, use the committed `Backend (dev)` run configuration, which sets
+`SPRING_PROFILES_ACTIVE=dev` and `STOCKFISH_PATH`; edit the path if your
+installation differs. `application-dev.properties` also defaults `stockfish.path`
+to `D:/tools/stockfish/stockfish.exe`, and the environment variable wins when set.
+
+If you edit a `.properties` file instead, use forward slashes
+(`stockfish.path=D:/tools/stockfish/stockfish.exe`). A backslash is an escape
+character there, so `D:\tools\...` becomes `D:<TAB>ools...`; quotes are kept
+literally. Also use the `stockfish.path` key, not `STOCKFISH_PATH`, which is only
+an environment-variable name. `GET /api/coach/status` reports `engine: CONFIGURED` only
+when the configured binary can actually be resolved, so a `NOT_CONFIGURED` value
+means reviews will fail until the path is fixed.
+
 Linux/macOS: set the same authentication variables using your secret manager,
 set `STOCKFISH_PATH` (for example `/usr/games/stockfish` after installing the
 distro package), then `cd backend && ./mvnw clean verify && ./mvnw spring-boot:run`.
 The Maven wrapper pins Maven 3.10.0. Tests generate their own ephemeral credentials
-and do not need production credentials. Real-engine tests may skip when the
-configured executable is absent; inspect the test report, not just build exit status.
+and do not need production credentials. Real-engine tests use `STOCKFISH_PATH`,
+then the local development path, then `PATH`; a misconfigured `STOCKFISH_PATH`
+fails, and CI fails when no engine is available.
 
 ## Docker / Compose (repository root)
 
@@ -76,6 +110,7 @@ job lookup, quotas, caches and permits are instance-local.
 | Variable/property | Default / requirement |
 | --- | --- |
 | `HERMES_AUTH_TOKENS` | **Required**, `identity:USER:<sha256>` entries separated by `;`; OPS for metrics |
+| `HERMES_AUTH_DEV_TOKEN` | `false`; when `true` (or the `dev` profile) generates a one-time token if the above is empty. Refused with the `production` profile |
 | `HERMES_CORS_ORIGINS` | Empty; exact frontend origins, comma separated |
 | `STOCKFISH_PATH` | `stockfish` on PATH locally; `/usr/games/stockfish` in image |
 | `SPRING_PROFILES_ACTIVE` | `production` in image; no profile disables auth |

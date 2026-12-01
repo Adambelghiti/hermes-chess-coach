@@ -7,6 +7,7 @@ import com.hermeschesscoach.dto.PlayedMove;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class PgnParsingServiceTest {
 
@@ -123,5 +124,29 @@ public class PgnParsingServiceTest {
                 firstMove.afterFen(),
                 secondMove.beforeFen()
         );
+    }
+
+    @Test
+    void rejectsPawnPushesThatAreNotLegalForTheSideToMove() {
+        for (String pgn : List.of(
+                "[Event \"X\"]\n\n1. e5 *",
+                "[Event \"X\"]\n\n1. e4 e4 *",
+                "[Event \"X\"]\n\n1... e5 *",
+                "[Event \"X\"]\n\n1... e4 *")) {
+            assertThrows(
+                    InvalidPgnException.class,
+                    () -> service.getPlayedMoves(pgn),
+                    pgn
+            );
+        }
+    }
+
+    @Test
+    void keepsLegalPawnPushesCapturesAndEnPassant() throws Exception {
+        List<PlayedMove> moves = service.getPlayedMoves(
+                "[Event \"X\"]\n\n1. e4 a6 2. e5 d5 3. exd6 *");
+
+        assertEquals(5, moves.size());
+        assertEquals("e5d6", moves.getLast().uci());
     }
 }
