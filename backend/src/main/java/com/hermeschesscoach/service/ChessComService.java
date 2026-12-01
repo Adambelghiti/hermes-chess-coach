@@ -42,13 +42,15 @@ public class ChessComService {
                     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
                     ClientHttpResponse response = execution.execute(request, body);
                     try {
-                        if (response.getStatusCode().is3xxRedirection() || response.getHeaders().getContentLength() > maxBytes)
-                            throw new IOException("Upstream response rejected");
+                        if (response.getStatusCode().is3xxRedirection())
+                            throw new IOException("Upstream redirect rejected");
+                        if (response.getHeaders().getContentLength() > maxBytes)
+                            throw new ResponseLimitExceededException();
                         InputStream limited = new FilterInputStream(response.getBody()) {
                             int remaining = maxBytes;
                             private void count(int size) throws IOException {
                                 if (size > 0) remaining -= size;
-                                if (remaining < 0 || System.nanoTime() - deadline >= 0) throw new IOException("Upstream response limit exceeded");
+                                if (remaining < 0 || System.nanoTime() - deadline >= 0) throw new ResponseLimitExceededException();
                             }
                             @Override public int read() throws IOException { count(0); int value = in.read(); count(value < 0 ? 0 : 1); return value; }
                             @Override public int read(byte[] b, int off, int len) throws IOException {
@@ -68,26 +70,27 @@ public class ChessComService {
     }
 
     public ChessPlayerResponse getPlayer(String username){
-        validateUsername(username);
-        return get("/player/{username}", ChessPlayerResponse.class, username);
+        return get("/player/{username}", ChessPlayerResponse.class, normalizeUsername(username));
     }
 
     public ChessArchivesResponse getArchives(String username){
-        validateUsername(username);
-        return get("/player/{username}/games/archives", ChessArchivesResponse.class, username);
+        return get("/player/{username}/games/archives", ChessArchivesResponse.class, normalizeUsername(username));
     }
 
     public ChessMonthlyGamesResponse getMonthlyGames(String username, int year, int month){
-        validateUsername(username);
+        String normalized = normalizeUsername(username);
         if (year < 2000 || year > 2100 || month < 1 || month > 12)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid archive date");
         return get("/player/{username}/games/{year}/{month}", ChessMonthlyGamesResponse.class,
-                username, year, String.format(java.util.Locale.ROOT, "%02d", month));
+                normalized, year, String.format(java.util.Locale.ROOT, "%02d", month));
     }
 
-    private void validateUsername(String username) {
+    private String normalizeUsername(String username) {
         if (username == null || !username.matches("[A-Za-z0-9_-]{1,25}"))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid player name");
+        // Chess.com usernames are case-insensitive but its API redirects
+        // non-canonical casing, and outbound redirects are deliberately refused.
+        return username.toLowerCase(java.util.Locale.ROOT);
     }
 
     private <T> T get(String uri, Class<T> type, Object... arguments) {
@@ -99,7 +102,22 @@ public class ChessComService {
         } catch (HttpClientErrorException.NotFound absent) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Chess.com resource not found");
         } catch (RestClientException unavailable) {
+            if (exceedsResponseLimit(unavailable))
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                        "Chess.com response exceeds the configured limit");
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Chess.com is unavailable");
         } finally { requests.release(); }
+    }
+
+    private static boolean exceedsResponseLimit(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ResponseLimitExceededException) return true;
+        }
+        return false;
+    }
+
+    /** Internal marker: distinguishes an oversized/over-budget body from connectivity failure. */
+    private static final class ResponseLimitExceededException extends IOException {
+        ResponseLimitExceededException() { super("Upstream response limit exceeded"); }
     }
 }

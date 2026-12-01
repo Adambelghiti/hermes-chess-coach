@@ -1,1 +1,10 @@
-<a routerLink="/import">Import Game</a>
+<div class="app-layout">
+  <header style="padding: 1rem; background: #222; display: flex; gap: 1rem;">
+    <a routerLink="/" style="color: white; text-decoration: none;">Dashboard</a>
+    <a routerLink="/import" style="color: #cd7f32; text-decoration: none; font-weight: bold;">Import Game</a>
+  </header>
+  
+  <main style="padding: 2rem;">
+    <router-outlet></router-outlet> 
+  </main>
+</div>

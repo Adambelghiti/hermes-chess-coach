@@ -1,0 +1,28 @@
+<div class="review-container">
+  <h1>Game Analysis</h1>
+
+  @if (reviewStore.status() === 'submitting' || reviewStore.status() === 'running' || reviewStore.status() === 'queued') {
+    <div class="loading-state">
+      <div class="spinner"></div>
+      <h2>Analyzing game...</h2>
+      <p>Status: {{ reviewStore.status() }}. The engine is thinking.</p>
+      <p class="hint">This usually takes 1-2 minutes. Please do not close this page.</p>
+    </div>
+  }
+
+  @if (reviewStore.status() === 'failed' || reviewStore.status() === 'timed_out') {
+    <div class="error-state">
+      <h2>Error</h2>
+      <p>{{ reviewStore.errorMsg() }}</p>
+      <button routerLink="/import">Go back</button>
+    </div>
+  }
+
+  @if (reviewStore.status() === 'completed') {
+    <div class="success-state">
+      <h2>Analysis Complete!</h2>
+      <p>Received {{ reviewStore.result()?.moves?.length || 0 }} moves.</p>
+      <pre>{{ reviewStore.result() | json }}</pre>
+    </div>
+  }
+</div>

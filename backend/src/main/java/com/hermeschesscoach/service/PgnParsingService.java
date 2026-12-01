@@ -104,6 +104,11 @@ public class PgnParsingService {
         Board board = new Board();
         board.loadFromFen(moves.getStartFen());
 
+        if (startsWithBlackMoveMarker(pgn) && board.getSideToMove() == Side.WHITE) {
+            throw new IllegalArgumentException(
+                    "PGN marks Black to move from a White-to-move position");
+        }
+
         List<PlayedMove> playedMoves = new ArrayList<>();
 
         for (int i = 0; i < moves.size(); i++) {
@@ -122,6 +127,13 @@ public class PgnParsingService {
                     : game.getBlackPlayer();
 
             String uci = move.toString();
+
+            // Chesslib validates side, promotion and king safety, but not piece
+            // geometry; a SAN pawn push can otherwise become an arbitrary-range
+            // move. Require membership in the board's legal move set first.
+            if (!board.legalMoves().contains(move)) {
+                throw new IllegalArgumentException("Illegal move: " + uci);
+            }
 
             // Replay the move.
             if (!board.doMove(move, true)) {
@@ -245,6 +257,17 @@ public class PgnParsingService {
             text += " *";
         }
         return headers + "\n" + text;
+    }
+
+    private boolean startsWithBlackMoveMarker(String pgn) {
+        for (String line : pgn.split("\\R")) {
+            String trimmed = line.strip();
+            if (trimmed.isEmpty() || trimmed.startsWith("[")) {
+                continue;
+            }
+            return trimmed.matches("^\\d+\\s*\\.\\.\\..*");
+        }
+        return false;
     }
 
     private void validateReviewStartFen(String fen) {

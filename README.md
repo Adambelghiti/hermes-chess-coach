@@ -16,8 +16,20 @@ Angular integration is planned; no frontend work is part of backend finalization
 
 Run tests: `cd backend` then `./mvnw clean verify` (Windows: `./mvnw.cmd clean verify`).
 Install Stockfish and set `STOCKFISH_PATH` to enable real-engine tests. Starting
-the application requires externally configured `HERMES_AUTH_TOKENS`; see the
-deployment guide for secure, generated development credentials.
+the application requires `HERMES_AUTH_TOKENS` unless you activate the explicit
+`dev` profile, which prints a random, process-only bearer token at startup:
+
+```powershell
+cd backend
+$env:STOCKFISH_PATH = 'D:\tools\stockfish\stockfish.exe' # replace with your installation
+.\mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=dev
+```
+
+Copy the token from the `Generated a development bearer token` log line. In
+IntelliJ IDEA, select the committed `Backend (dev)` run configuration, or add
+`--spring.profiles.active=dev` (or `SPRING_PROFILES_ACTIVE=dev`) to your own run
+configuration, and set `STOCKFISH_PATH` so reviews can start the engine. Never
+activate the `dev` profile in a deployment; see the security and deployment guides.
 
 The Docker build uses digest-pinned Java 21 images, installs Linux Stockfish,
 and runs as a non-root user. `docker compose up --build -d` requires token hashes

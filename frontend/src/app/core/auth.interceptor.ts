@@ -8,8 +8,8 @@ export const authInterceptor: HttpInterceptorFn = (req, next) =>{
 
     if(token){
         const cloneReq = req.clone({
-            setHeaders:{
-                Authorization: `Bearer: ${token}`
+            setHeaders: {
+                Authorization: `Bearer ${token}`
             }
         });
         return next(cloneReq);

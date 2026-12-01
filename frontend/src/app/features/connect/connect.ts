@@ -26,12 +26,19 @@ export class ConnectComponent {
     this.isLoading.set(true);
     this.errorMsg.set(null);
 
-    this.api.checkStatus(token).subscribe({
+    // The status probe is authenticated too, and the interceptor reads the
+    // token from the store. Persist it first so the probe can carry it, then
+    // roll back if the server rejects it.
+    const previous= this.session.token();
+    this.session.setToken(token);
+
+    this.api.checkStatus().subscribe({
       next: ()=>{
-        this.session.setToken(token);
         this.router.navigate(['/']);
       },
-      error: (err)=>{
+      error: ()=>{
+        if(previous) this.session.setToken(previous);
+        else this.session.clearToken();
         this.isLoading.set(false);
         this.errorMsg.set('Failed connection. Verify the token or the server.');
       }

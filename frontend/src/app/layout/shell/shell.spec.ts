@@ -1,19 +1,22 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ShellComponent } from './shell';
+import { provideRouter } from '@angular/router'; // <-- L'import magique
 
-import { Shell } from './shell';
-
-describe('Shell', () => {
-  let component: Shell;
-  let fixture: ComponentFixture<Shell>;
+describe('ShellComponent', () => {
+  let component: ShellComponent;
+  let fixture: ComponentFixture<ShellComponent>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [Shell],
-    }).compileComponents();
+      imports: [ShellComponent],
+      // On ajoute ceci pour que les "routerLink" fonctionnent dans le test
+      providers: [provideRouter([])] 
+    })
+    .compileComponents();
 
-    fixture = TestBed.createComponent(Shell);
+    fixture = TestBed.createComponent(ShellComponent);
     component = fixture.componentInstance;
-    await fixture.whenStable();
+    fixture.detectChanges();
   });
 
   it('should create', () => {

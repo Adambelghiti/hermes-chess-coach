@@ -25,6 +25,18 @@
         [ngModel]="pgnInput()"
         (ngModelChange)="pgnInput.set($event)">
       </textarea>
+
+      <div class="options">
+        <label>Engine Depth: {{depth()}} </label>
+        <input 
+        type="range"
+        min="8"
+        max="16"
+        [ngModel]="depth()"
+        (ngModelChange)="depth.set($event)"
+        >
+        <small>(Higher = slower but more accurate)</small>
+      </div>
       
       <button class="btn-primary" (click)="validatePgn()">Validate & Preview</button>
 

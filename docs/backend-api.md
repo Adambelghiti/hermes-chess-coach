@@ -21,7 +21,7 @@ separate from ordinary independent evaluations. Statistics aggregate by side.
 
 | Method/path | Success body |
 | --- | --- |
-| GET `/api/coach/status` | `{application,status,engine,version}`; legacy static status, **not** operational readiness |
+| GET `/api/coach/status` | `{application,status,engine,version}`; `engine` is `CONFIGURED` only when the configured Stockfish binary resolves, **not** operational readiness |
 | GET `/api/players/{username}` | `{username,title,url}` (nullable Chess.com fields) |
 | GET `/api/players/{username}/archives` | `{archives: string[]}` |
 | GET `/api/players/{username}/games/{year}/{month}` | `{games: [{url,pgn,timeClass,white,black}]}`; side is `{username,rating,result}` |
@@ -34,9 +34,14 @@ separate from ordinary independent evaluations. Statistics aggregate by side.
 | GET `/actuator/health/readiness` | anonymous status-only health; 503 when DOWN |
 | GET `/actuator/health`, `/actuator/metrics`, `/actuator/metrics/{name}` | OPS only |
 
-Player names: 1–25 ASCII letters/digits/underscore/hyphen. Archive year 2000–2100,
-month 1–12. Upstream absent resource returns 404; failure/overload returns 503.
-Player endpoint errors use Spring's sanitized error body, unlike review errors.
+Player names: 1-25 ASCII letters/digits/underscore/hyphen, case-insensitive and
+normalized to lowercase before calling Chess.com. Archive year 2000-2100, month
+1-12. Upstream absent resource returns 404; failure/overload returns 503. A
+response that exceeds the configured upstream byte/time budget returns 502
+`UPSTREAM_RESPONSE_TOO_LARGE` (for example, a very busy month) instead of the
+generic 503. Player endpoint errors use the same `{status,code,message}` envelope
+as reviews (`INVALID_REQUEST`, `PLAYER_NOT_FOUND`, `UPSTREAM_UNAVAILABLE`,
+`UPSTREAM_RESPONSE_TOO_LARGE`, `INTERNAL_ERROR`).
 
 Both review POSTs accept `{ "pgn": "[Result \"*\"]\n\n1. e4 e5 *", "depth": 8 }`.
 `pgn` must be a nonblank string, at most 10,000 characters. `depth` is an optional
@@ -105,6 +110,7 @@ Handle by HTTP status/code, not message text:
 | 404 | JOB_NOT_FOUND |
 | 409 | JOB_NOT_READY, JOB_CANCELLED |
 | 413 | REVIEW_BODY_TOO_LARGE |
+| 415 | UNSUPPORTED_MEDIA_TYPE (review endpoints require `application/json`) |
 | 429 | RATE_LIMITED (Retry-After), CALLER_JOB_QUOTA |
 | 503 | REVIEW_QUEUE_FULL, REVIEW_JOB_CAPACITY, REVIEW_UNAVAILABLE, ENGINE_UNAVAILABLE |
 | 504 | JOB_TIMEOUT, ENGINE_TIMEOUT |

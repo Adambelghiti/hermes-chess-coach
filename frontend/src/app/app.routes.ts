@@ -5,7 +5,7 @@ import { authGuard } from './core/auth.guard';
 export const routes: Routes = [
   {
     path: 'connect',
-    loadComponent: ()=> import('./features/connect/connect').then( m => m.ConnectComponent)
+    loadComponent: () => import('./features/connect/connect').then(m => m.ConnectComponent)
   },
   {
     path: '',
@@ -15,15 +15,17 @@ export const routes: Routes = [
       {
         path: '',
         loadComponent: () => import('./features/dashboard/dashboard').then(m => m.DashboardComponent)
+      },
+      {
+        path: 'import',
+        loadComponent: () => import('./features/import/import').then(m => m.ImportComponent)
+      },
+      {
+        // ⚠️ C'EST CETTE LIGNE QUI MANQUE PROBABLEMENT
+        path: 'review/:id', 
+        loadComponent: () => import('./features/review/review').then(m => m.ReviewComponent)
       }
     ]
   },
-  {
-    path: 'import',
-    loadComponent: ()=> import('./features/import/import').then(m => m.ImportComponent)
-  }
-  ,
-  {
-    path: '**', redirectTo: ''
-  }
+  { path: '**', redirectTo: '' }
 ];

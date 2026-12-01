@@ -5,26 +5,50 @@ import org.junit.jupiter.api.Test;
 
 import com.hermeschesscoach.dto.MultiPvResponse;
 
+import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class StockfishServiceTest {
 
+    /** Same resolution as the application, with a clear failure when explicitly misconfigured. */
+    private static String enginePath() {
+        String configured = System.getenv("STOCKFISH_PATH");
+        if (configured != null && !configured.isBlank()) {
+            assertTrue(Files.isRegularFile(Path.of(configured)),
+                    "STOCKFISH_PATH does not point to a Stockfish binary: " + configured);
+            return configured;
+        }
+        String local = "D:/tools/stockfish/stockfish.exe";
+        if (Files.isRegularFile(Path.of(local))) return local;
+        String executable = System.getProperty("os.name", "")
+                .toLowerCase(java.util.Locale.ROOT).contains("win")
+                ? "stockfish.exe" : "stockfish";
+        String path = System.getenv("PATH");
+        if (path != null) {
+            for (String directory : path.split(File.pathSeparator)) {
+                Path candidate = Path.of(directory, executable);
+                if (Files.isRegularFile(candidate)) return candidate.toString();
+            }
+        }
+        if (System.getenv("CI") != null) {
+            fail("CI must provide a Stockfish binary via STOCKFISH_PATH");
+        }
+        assumeTrue(false, "Install Stockfish or set STOCKFISH_PATH to run real-engine tests");
+        return null;
+    }
+
     @Test
     void shouldReturnBestMove() throws Exception {
 
-        String path = System.getenv().getOrDefault(
-                "STOCKFISH_PATH",
-                "D:/tools/stockfish/stockfish.exe"
-        );
-
-        assumeTrue(Files.isRegularFile(Path.of(path)));
+        String path = enginePath();
 
         StockfishService service = new StockfishService(path);
 
@@ -40,12 +64,7 @@ class StockfishServiceTest {
     @Test
     void shouldEvaluatePosition() throws Exception {
 
-        String path = System.getenv().getOrDefault(
-                "STOCKFISH_PATH",
-                "D:/tools/stockfish/stockfish.exe"
-        );
-
-        assumeTrue(Files.isRegularFile(Path.of(path)));
+        String path = enginePath();
 
         StockfishService service = new StockfishService(path);
 
@@ -91,12 +110,7 @@ class StockfishServiceTest {
     @Test
     void shouldReturnMultipleVariations() throws Exception {
 
-        String path = System.getenv().getOrDefault(
-                "STOCKFISH_PATH",
-                "D:/tools/stockfish/stockfish.exe"
-        );
-
-        assumeTrue(Files.isRegularFile(Path.of(path)));
+        String path = enginePath();
 
         StockfishService service = new StockfishService(path);
 
