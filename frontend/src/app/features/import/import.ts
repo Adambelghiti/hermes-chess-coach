@@ -41,7 +41,13 @@ export class ImportComponent {
       }
 
       this.reviewStore.startAnalysis(rawPgn, this.depth());
-      this.router.navigate(['/review','current']);
+      
+        setTimeout(() => {
+          const currentJobId = this.reviewStore.jobId();
+          if (currentJobId) {
+            this.router.navigate(['/review', currentJobId]);
+          }
+        }, 100);
     }
      catch (error){
       this.pgnStatus.set({type:'error', message:'Invalid PGN format.'});

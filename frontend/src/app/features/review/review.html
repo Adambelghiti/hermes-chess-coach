@@ -7,6 +7,7 @@
       <h2>Analyzing game...</h2>
       <p>Status: {{ reviewStore.status() }}. The engine is thinking.</p>
       <p class="hint">This usually takes 1-2 minutes. Please do not close this page.</p>
+      <button (click)="reviewStore.cancelAnalysis()" class="btn-cancel">Cancel Analysis</button>
     </div>
   }
 
@@ -25,4 +26,5 @@
       <pre>{{ reviewStore.result() | json }}</pre>
     </div>
   }
+
 </div>
