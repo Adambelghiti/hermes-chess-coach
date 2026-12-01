@@ -1,21 +1,27 @@
-import { Component, inject, OnInit } from '@angular/core';
+import { Component, inject, OnInit, signal } from '@angular/core';
 import { ReviewStore } from '../../state/review.store';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { BoardComponent } from '../../shared/board/board';
 import { JsonPipe } from '@angular/common';
-import { RouterLink,ActivatedRoute  } from '@angular/router';
 
 @Component({
   selector: 'app-review',
-  imports: [JsonPipe, RouterLink],
+  standalone: true,
+  imports: [BoardComponent, RouterLink], 
   templateUrl: './review.html',
   styleUrl: './review.scss'
 })
 export class ReviewComponent implements OnInit {
   public reviewStore = inject(ReviewStore);
-  private route= inject(ActivatedRoute);
+  private route = inject(ActivatedRoute);
+  
+  // Signal pour naviguer dans les coups (0 = position initiale)
+  public currentPly = signal(0);
 
   ngOnInit() {
-    const id= this.route.snapshot.paramMap.get('id');
-    if(id && id!== 'current'){
+    const id = this.route.snapshot.paramMap.get('id');
+    if (id && id !== 'current') {
+      // Si on rafraîchit la page, on reprend le job
       this.reviewStore.resumeAnalysis(id);
     }
   }

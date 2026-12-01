@@ -1,17 +1,16 @@
 <div class="review-container">
   <h1>Game Analysis</h1>
 
-  @if (reviewStore.status() === 'submitting' || reviewStore.status() === 'running' || reviewStore.status() === 'queued') {
+  @if (reviewStore.status() === 'running' || reviewStore.status() === 'queued') {
     <div class="loading-state">
       <div class="spinner"></div>
       <h2>Analyzing game...</h2>
       <p>Status: {{ reviewStore.status() }}. The engine is thinking.</p>
-      <p class="hint">This usually takes 1-2 minutes. Please do not close this page.</p>
       <button (click)="reviewStore.cancelAnalysis()" class="btn-cancel">Cancel Analysis</button>
     </div>
   }
 
-  @if (reviewStore.status() === 'failed' || reviewStore.status() === 'timed_out') {
+  @if (reviewStore.status() === 'failed') {
     <div class="error-state">
       <h2>Error</h2>
       <p>{{ reviewStore.errorMsg() }}</p>
@@ -19,12 +18,43 @@
     </div>
   }
 
-  @if (reviewStore.status() === 'completed') {
-    <div class="success-state">
-      <h2>Analysis Complete!</h2>
-      <p>Received {{ reviewStore.result()?.moves?.length || 0 }} moves.</p>
-      <pre>{{ reviewStore.result() | json }}</pre>
+  @if (reviewStore.status() === 'completed' && reviewStore.result()) {
+    <div class="analysis-workspace">
+      
+      <!-- COLONNE GAUCHE : LE PLATEAU -->
+      <div class="board-container">
+        <app-board [fen]="reviewStore.result()!.positions[currentPly()]"></app-board>
+      </div>
+
+      <!-- COLONNE DROITE : LA LISTE DES COUPS -->
+      <div class="moves-list">
+        <h3>Moves</h3>
+        
+        <!-- Position de départ -->
+        <div class="move-row" 
+             [class.active]="currentPly() === 0"
+             (click)="currentPly.set(0)">
+          <span>Start Position</span>
+        </div>
+
+        @for (move of reviewStore.result()!.moves; track move.move.ply) {
+          <div class="move-row" 
+               [class.active]="currentPly() === move.move.ply"
+               (click)="currentPly.set(move.move.ply)">
+            
+            <span class="move-san">
+              {{ move.move.moveNumber }}. {{ move.move.san }}
+            </span>
+            
+            @if (move.analysis) {
+              <span class="badge" [attr.data-class]="move.analysis.classification">
+                {{ move.analysis.classification }}
+              </span>
+            }
+          </div>
+        }
+      </div>
+
     </div>
   }
-
 </div>

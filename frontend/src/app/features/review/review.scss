@@ -1,0 +1,65 @@
+.review-container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 2rem;
+  color: #e0e0e0;
+}
+
+.analysis-workspace {
+  display: flex;
+  gap: 2rem;
+  align-items: flex-start;
+  
+  @media (max-width: 900px) {
+    flex-direction: column;
+  }
+}
+
+.board-container {
+  flex: 1;
+  max-width: 600px;
+}
+
+.moves-list {
+  flex: 1;
+  max-height: 600px;
+  overflow-y: auto;
+  background: #1e1e1e;
+  border: 1px solid #333;
+  border-radius: 4px;
+  padding: 1rem;
+}
+
+.move-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.5rem;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: background 0.2s;
+  
+  &:hover { background: #2a2a2a; }
+  
+  &.active {
+    background: #3a3a3a;
+    font-weight: bold;
+    border-left: 4px solid #cd7f32;
+  }
+}
+
+.badge {
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  font-weight: bold;
+  color: white;
+  
+  /* Couleurs basées sur le JSON du backend */
+  &[data-class="BEST"] { background-color: #4CAF50; }
+  &[data-class="EXCELLENT"] { background-color: #8BC34A; }
+  &[data-class="GOOD"] { background-color: #607D8B; }
+  &[data-class="INACCURACY"] { background-color: #FFC107; color: black; }
+  &[data-class="MISTAKE"] { background-color: #FF9800; }
+  &[data-class="BLUNDER"] { background-color: #F44336; }
+  &[data-class="BRILLIANT"] { background-color: #00BCD4; }
+}

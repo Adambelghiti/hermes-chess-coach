@@ -1,0 +1,12 @@
+<div class="chessboard">
+  @for (row of board(); track $index; let rowIndex = $index) {
+    @for (piece of row; track $index; let colIndex = $index) {
+      <!-- La formule de l'échiquier : (ligne + colonne) % 2 -->
+      <div class="square" [class.dark]="(rowIndex + colIndex) % 2 === 1">
+        @if (piece) {
+          <span class="piece">{{ getPieceSymbol(piece) }}</span>
+        }
+      </div>
+    }
+  }
+</div>
