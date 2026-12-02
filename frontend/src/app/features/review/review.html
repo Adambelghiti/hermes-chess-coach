@@ -1,101 +1,324 @@
 <div class="review-container">
-  <h1>Game Analysis</h1>
+  <header class="review-header">
+    <div>
+      <h1>Game Analysis</h1>
+      @if (reviewStore.status() === 'completed' && reviewStore.result(); as result) {
+        <p class="subtitle">
+          {{ result.moveCount }} plies analysed · use
+          <kbd>←</kbd> <kbd>→</kbd> to step through the game
+        </p>
+      }
+    </div>
+    <a class="btn-secondary" routerLink="/import">New analysis</a>
+  </header>
 
-  @if (reviewStore.status() === 'submitting' || reviewStore.status() === 'running' || reviewStore.status() === 'queued') {
-    <div class="loading-state">
-      <div class="spinner"></div>
-      <h2>Analyzing game...</h2>
+  @if (
+    reviewStore.status() === 'submitting' ||
+    reviewStore.status() === 'running' ||
+    reviewStore.status() === 'queued'
+  ) {
+    <div class="state-card" role="status" aria-live="polite">
+      <div class="spinner" aria-hidden="true"></div>
+      <h2>Analysing game…</h2>
       <p>Status: {{ reviewStore.status() }}. The engine is thinking.</p>
-      <button (click)="reviewStore.cancelAnalysis()" class="btn-cancel">Cancel Analysis</button>
+      @if (reviewStore.retrying()) {
+        <p class="retry-note">Connection interrupted. Retrying automatically…</p>
+      }
+      <button type="button" (click)="reviewStore.cancelAnalysis()" class="btn-secondary">
+        Cancel analysis
+      </button>
     </div>
   }
 
   @if (reviewStore.status() === 'failed' || reviewStore.status() === 'timed_out') {
-    <div class="error-state">
-      <h2>Error</h2>
+    <div class="state-card error" role="alert" aria-live="assertive">
+      <h2>{{ reviewStore.status() === 'timed_out' ? 'Analysis timed out' : 'Analysis failed' }}</h2>
       <p>{{ reviewStore.errorMsg() }}</p>
-      <button routerLink="/import">Go back</button>
+      <a class="btn-primary" routerLink="/import">Try another game</a>
     </div>
   }
 
   @if (reviewStore.status() === 'cancelled') {
-    <div class="error-state">
+    <div class="state-card" role="status" aria-live="polite">
       <h2>Analysis cancelled</h2>
       <p>{{ reviewStore.errorMsg() }}</p>
-      <button routerLink="/import">Start another analysis</button>
+      <a class="btn-primary" routerLink="/import">Start another analysis</a>
     </div>
   }
 
-  @if (reviewStore.status() === 'completed' && reviewStore.result()) {
-        <!-- PANNEAU DE STATISTIQUES -->
-    <div class="stats-panel">
-      <!-- Stats des Blancs -->
-      <div class="player-card">
-        <h3>{{ reviewStore.result()!.statistics.white.playerName }} (White)</h3>
-        <p class="accuracy">
-          Avg CPL: <strong>{{ reviewStore.result()!.statistics.white.averageCentipawnLoss !== null ? (reviewStore.result()!.statistics.white.averageCentipawnLoss | number:'1.0-1') : '—' }}</strong>
-        </p>
-        <div class="badges-row">
-          <span class="badge BEST">Best: {{ reviewStore.result()!.statistics.white.classificationCounts['BEST'] || 0 }}</span>
-          <span class="badge EXCELLENT">Excellent: {{ reviewStore.result()!.statistics.white.classificationCounts['EXCELLENT'] || 0 }}</span>
-          <span class="badge MISTAKE">Mistakes: {{ reviewStore.result()!.statistics.white.classificationCounts['MISTAKE'] || 0 }}</span>
-          <span class="badge BLUNDER">Blunders: {{ reviewStore.result()!.statistics.white.classificationCounts['BLUNDER'] || 0 }}</span>
-        </div>
-      </div>
+  @if (reviewStore.status() === 'completed') {
+    @if (reviewStore.result(); as result) {
+      <section class="stats-panel" aria-label="Player statistics">
+        @for (stats of playerCards(); track stats.color) {
+          <article class="player-card">
+            <header class="player-head">
+              <h2>
+                {{ stats.playerName || (stats.color === 'WHITE' ? 'White' : 'Black') }}
+                <span class="side">({{ stats.color === 'WHITE' ? 'White' : 'Black' }})</span>
+              </h2>
+              @if (stats.playerRating) {
+                <span class="rating">Elo {{ stats.playerRating }}</span>
+              }
+            </header>
 
-      <!-- Stats des Noirs -->
-      <div class="player-card">
-        <h3>{{ reviewStore.result()!.statistics.black.playerName }} (Black)</h3>
-        <p class="accuracy">
-          Avg CPL: <strong>{{ reviewStore.result()!.statistics.black.averageCentipawnLoss !== null ? (reviewStore.result()!.statistics.black.averageCentipawnLoss | number:'1.0-1') : '—' }}</strong>
-        </p>
-        <div class="badges-row">
-          <span class="badge BEST">Best: {{ reviewStore.result()!.statistics.black.classificationCounts['BEST'] || 0 }}</span>
-          <span class="badge EXCELLENT">Excellent: {{ reviewStore.result()!.statistics.black.classificationCounts['EXCELLENT'] || 0 }}</span>
-          <span class="badge MISTAKE">Mistakes: {{ reviewStore.result()!.statistics.black.classificationCounts['MISTAKE'] || 0 }}</span>
-          <span class="badge BLUNDER">Blunders: {{ reviewStore.result()!.statistics.black.classificationCounts['BLUNDER'] || 0 }}</span>
-        </div>
-      </div>
-    </div>
+            <dl class="summary-grid">
+              <div>
+                <dt>Avg CPL</dt>
+                <dd>
+                  {{
+                    stats.averageCentipawnLoss !== null
+                      ? (stats.averageCentipawnLoss | number: '1.0-1')
+                      : '—'
+                  }}
+                </dd>
+              </div>
+              <div>
+                <dt>Avg EP loss</dt>
+                <dd>
+                  {{
+                    stats.averageExpectedPointsLoss !== null
+                      ? (stats.averageExpectedPointsLoss | number: '1.0-3')
+                      : '—'
+                  }}
+                </dd>
+              </div>
+              <div>
+                <dt>Moves</dt>
+                <dd>{{ stats.moveCount }}</dd>
+              </div>
+            </dl>
 
-    <div class="analysis-workspace">
-      
-      <!-- COLONNE GAUCHE : LE PLATEAU -->
-      <div class="board-container">
-        <app-board [fen]="reviewStore.result()!.positions[currentPly()]"></app-board>
-        <app-eval-chart [moves]="reviewStore.result()!.moves"></app-eval-chart>
+            <div class="badges-row">
+              @for (classification of classifications; track classification) {
+                <span class="badge" [attr.data-class]="classification">
+                  {{ classificationLabels[classification] }}:
+                  {{ count(stats, classification) }}
+                </span>
+              }
+            </div>
+          </article>
+        }
+      </section>
 
-      </div>
-
-      <!-- COLONNE DROITE : LA LISTE DES COUPS -->
-      <div class="moves-list">
-        <h3>Moves</h3>
-        
-        <!-- Position de départ -->
-        <div class="move-row" 
-             [class.active]="currentPly() === 0"
-             (click)="currentPly.set(0)">
-          <span>Start Position</span>
-        </div>
-
-        @for (move of reviewStore.result()!.moves; track move.move.ply) {
-          <div class="move-row" 
-               [class.active]="currentPly() === move.move.ply"
-               (click)="currentPly.set(move.move.ply)">
-            
-            <span class="move-san">
-              {{ move.move.moveNumber }}. {{ move.move.san }}
-            </span>
-            
-            @if (move.analysis) {
-              <span class="badge" [attr.data-class]="move.analysis.classification">
-                {{ move.analysis.classification }}
-              </span>
+      @if (hasBrilliant()) {
+        <section class="brilliant-summary" aria-label="Brilliant moves">
+          <div class="brilliant-summary-head">
+            <h2>Brilliant moves</h2>
+            <span class="brilliant-count">{{ brilliantMoves().length }}</span>
+          </div>
+          <div class="brilliant-chips">
+            @for (move of brilliantMoves(); track move.move.ply) {
+              <button
+                type="button"
+                class="brilliant-chip"
+                (click)="jumpToMove(move.move.ply)"
+                [attr.aria-label]="
+                  'Jump to Brilliant move ' +
+                  move.move.moveNumber +
+                  (move.move.color === 'WHITE' ? '.' : '…') +
+                  ' ' +
+                  move.move.san
+                "
+              >
+                <span class="chip-move">
+                  {{ move.move.moveNumber
+                  }}{{ move.move.color === 'WHITE' ? '.' : '…' }}
+                  {{ move.move.san }}
+                </span>
+                @if (move.brilliantDetails?.sacrificeValue !== null) {
+                  <span class="chip-value">
+                    {{ move.brilliantDetails?.sacrificeValue }} cp
+                  </span>
+                }
+              </button>
             }
           </div>
-        }
-      </div>
+        </section>
+      }
 
-    </div>
+      <div class="analysis-workspace">
+        <div class="board-column">
+          <app-board [fen]="currentFen()" [lastMove]="lastMoveUci()"></app-board>
+
+          <nav class="board-nav" aria-label="Move navigation">
+            <button
+              type="button"
+              class="nav-btn"
+              (click)="goToStart()"
+              [disabled]="currentPly() === 0"
+              aria-label="Go to starting position"
+            >
+              ⏮
+            </button>
+            <button
+              type="button"
+              class="nav-btn"
+              (click)="prevMove()"
+              [disabled]="currentPly() === 0"
+              aria-label="Previous move"
+            >
+              ◀
+            </button>
+            <span class="ply-counter">{{ currentPly() }} / {{ maxPly() }}</span>
+            <button
+              type="button"
+              class="nav-btn"
+              (click)="nextMove()"
+              [disabled]="currentPly() >= maxPly()"
+              aria-label="Next move"
+            >
+              ▶
+            </button>
+            <button
+              type="button"
+              class="nav-btn"
+              (click)="goToEnd()"
+              [disabled]="currentPly() >= maxPly()"
+              aria-label="Go to final position"
+            >
+              ⏭
+            </button>
+          </nav>
+
+          <app-eval-chart [moves]="result.moves"></app-eval-chart>
+
+          @if (selectedMove(); as selected) {
+            <section class="move-details" aria-live="polite">
+              <div class="detail-head">
+                <h3>
+                  {{ selected.move.moveNumber
+                  }}{{ selected.move.color === 'WHITE' ? '.' : '…' }} {{ selected.move.san }}
+                </h3>
+                @if (selected.analysis?.classification; as classification) {
+                  <span class="badge large" [attr.data-class]="classification">
+                    {{ classificationLabels[classification] }}
+                  </span>
+                }
+              </div>
+
+              @if (selected.analysis; as analysis) {
+                <dl class="detail-grid">
+                  <div>
+                    <dt>Evaluation</dt>
+                    <dd>{{ formatEvaluation(analysis.beforeEvaluation, analysis.beforeMateIn) }}</dd>
+                  </div>
+                  <div>
+                    <dt>Centipawn loss</dt>
+                    <dd>{{ analysis.centipawnLoss ?? '—' }}</dd>
+                  </div>
+                  <div>
+                    <dt>Expected points lost</dt>
+                    <dd>{{ analysis.expectedPointsLoss | number: '1.0-3' }}</dd>
+                  </div>
+                  <div>
+                    <dt>Engine best</dt>
+                    <dd class="mono">{{ analysis.bestMove }}</dd>
+                  </div>
+                </dl>
+              } @else {
+                <p class="muted">This move has no engine analysis.</p>
+              }
+
+              @if (selected.brilliantDetails?.brilliant) {
+                <div class="brilliant-note">
+                  <strong>Brilliant move</strong>
+                  <span>{{ selected.brilliantDetails?.reason || 'A sound sacrifice.' }}</span>
+                  @if (selected.brilliantDetails?.sacrificeValue !== null) {
+                    <span class="sacrifice">Sacrifice: {{ selected.brilliantDetails?.sacrificeValue }} cp</span>
+                  }
+                </div>
+              }
+            </section>
+          }
+        </div>
+
+        <aside class="moves-panel" aria-label="Move list">
+          <div class="moves-toolbar">
+            <h2>Moves</h2>
+            <div class="moves-toolbar-actions">
+              @if (hasBrilliant()) {
+                <button
+                  type="button"
+                  class="btn-ghost"
+                  [class.active]="showBrilliantOnly()"
+                  [attr.aria-pressed]="showBrilliantOnly()"
+                  (click)="toggleBrilliantFilter()"
+                >
+                  {{ showBrilliantOnly() ? 'Show all' : 'Brilliant only' }}
+                </button>
+                <button
+                  type="button"
+                  class="btn-ghost"
+                  (click)="jumpToNextBrilliant()"
+                >
+                  Jump to Brilliant
+                </button>
+              }
+              @if (hasBlunder()) {
+                <button type="button" class="btn-ghost" (click)="jumpToNextBlunder()">
+                  Jump to blunder
+                </button>
+              }
+            </div>
+          </div>
+
+          <div class="moves-scroll">
+            <button
+              type="button"
+              class="start-row"
+              [class.active]="currentPly() === 0"
+              [attr.aria-current]="currentPly() === 0 ? 'step' : null"
+              (click)="goToStart()"
+            >
+              Start position
+            </button>
+
+            @for (row of visibleMoveRows(); track row.moveNumber) {
+              <div class="move-pair">
+                <span class="move-number">{{ row.moveNumber }}.</span>
+
+                @if (row.white) {
+                  <button
+                    type="button"
+                    class="move-cell"
+                    [class.active]="currentPly() === row.white.move.ply"
+                    [attr.aria-current]="currentPly() === row.white.move.ply ? 'step' : null"
+                    (click)="jumpToMove(row.white.move.ply)"
+                  >
+                    <span class="move-san">{{ row.white.move.san }}</span>
+                    @if (row.white.analysis?.classification; as classification) {
+                      <span class="badge" [attr.data-class]="classification">
+                        {{ classificationLabels[classification] }}
+                      </span>
+                    }
+                  </button>
+                } @else {
+                  <span class="move-cell empty">…</span>
+                }
+
+                @if (row.black) {
+                  <button
+                    type="button"
+                    class="move-cell"
+                    [class.active]="currentPly() === row.black.move.ply"
+                    [attr.aria-current]="currentPly() === row.black.move.ply ? 'step' : null"
+                    (click)="jumpToMove(row.black.move.ply)"
+                  >
+                    <span class="move-san">{{ row.black.move.san }}</span>
+                    @if (row.black.analysis?.classification; as classification) {
+                      <span class="badge" [attr.data-class]="classification">
+                        {{ classificationLabels[classification] }}
+                      </span>
+                    }
+                  </button>
+                } @else {
+                  <span class="move-cell empty">…</span>
+                }
+              </div>
+            }
+          </div>
+        </aside>
+      </div>
+    }
   }
 </div>

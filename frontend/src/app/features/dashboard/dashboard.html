@@ -1,1 +1,70 @@
-<p>dashboard works!</p>
+<div class="dashboard">
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="eyebrow">Hermes Chess Coach</p>
+      <h1>Find the moves that decided your game.</h1>
+      <p class="lede">
+        Import a PGN or a Chess.com game, run Stockfish, and review every move with
+        classifications, an evaluation graph, and Brilliant-move evidence.
+      </p>
+      <div class="hero-actions">
+        <a class="btn-primary" routerLink="/import">Analyse a game</a>
+        <a class="btn-secondary" routerLink="/import" [queryParams]="{ tab: 'player' }">
+          Import from Chess.com
+        </a>
+      </div>
+    </div>
+
+    <div class="hero-board" aria-hidden="true">
+      <app-board></app-board>
+    </div>
+  </section>
+
+  <section class="cards">
+    <article class="card">
+      <h2>Engine status</h2>
+      @if (session.engineConfigured() === true) {
+        <p class="status ok">Stockfish is configured and ready.</p>
+      } @else if (session.engineConfigured() === false) {
+        <p class="status bad">Stockfish is not configured.</p>
+        <p class="hint">Set <code>STOCKFISH_PATH</code> and restart the backend.</p>
+      } @else {
+        <p class="status">Connect to the backend to check the engine.</p>
+      }
+    </article>
+
+    <article class="card">
+      <h2>What you get</h2>
+      <ul class="feature-list">
+        <li>Move classifications from Best to Blunder</li>
+        <li>Centipawn and expected-points loss</li>
+        <li>Evaluation graph and Brilliant evidence</li>
+        <li>Keyboard move navigation with ← and →</li>
+      </ul>
+    </article>
+  </section>
+
+  <section class="recent">
+    <div class="section-head">
+      <h2>Recent analyses</h2>
+      @if (recent.items().length > 0) {
+        <button type="button" class="btn-ghost" (click)="clearRecent()">Clear</button>
+      }
+    </div>
+
+    @if (recent.items().length === 0) {
+      <p class="empty">No analyses yet. Import a game to get started.</p>
+    } @else {
+      <ul class="recent-list">
+        @for (item of recent.items(); track item.id) {
+          <li>
+            <a class="recent-row" [routerLink]="['/review', item.id]">
+              <span class="preview">{{ item.pgnPreview || 'Analysis ' + item.id }}</span>
+              <span class="meta">{{ item.submittedAt | date: 'short' }}</span>
+            </a>
+          </li>
+        }
+      </ul>
+    }
+  </section>
+</div>

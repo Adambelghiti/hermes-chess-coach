@@ -21,8 +21,7 @@ export const routes: Routes = [
         loadComponent: () => import('./features/import/import').then(m => m.ImportComponent)
       },
       {
-        // ⚠️ C'EST CETTE LIGNE QUI MANQUE PROBABLEMENT
-        path: 'review/:id', 
+        path: 'review/:id',
         loadComponent: () => import('./features/review/review').then(m => m.ReviewComponent)
       }
     ]

@@ -47,7 +47,11 @@ public class AdvancedMoveAnalysisService {
             return createResult(move, analysis, null);
         }
 
-        boolean verifiedTactics = candidates.stream().anyMatch(candidate -> !candidate.retainedOfferEvidence().isEmpty());
+        // Only a verified mate-in-one bypasses the independent quality gates.
+        // Material-regain evidence is weaker and keeps those gates.
+        boolean verifiedTactics = candidates.stream()
+                .flatMap(candidate -> candidate.retainedOfferEvidence().stream())
+                .anyMatch(RetainedOfferEvidence::mating);
         MoveAnalysisResponse quality = analysis;
         MultiPvResponse alternatives;
         if (verifiedTactics) {

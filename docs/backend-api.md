@@ -126,7 +126,7 @@ implemented. Honor Retry-After and avoid using intermediary caches for reviews.
 
 Brilliant classification is **Chess.com-inspired, not a reproduction of proprietary
 Chess.com logic**. SEE is same-square heuristic; retained offers use bounded
-mate-in-one compensation proofs. Finite depth/roots and conservative evidence
+mate-in-one or safe-material-regain compensation proofs. Finite depth/roots and conservative evidence
 checks can miss moves. Small calibration samples do not establish general
 accuracy. Engine versions can change scores/classifications. See
 [calibration](brilliant-calibration.md) for the measured Stockfish 19 results.

@@ -10,15 +10,20 @@ label agreement.
 
 ## Audited decision pipeline
 
-1. `SacrificeDetectionService` generates increased-SEE-risk candidates. Unmoved
-   retained offers additionally need new, legal mate-in-one compensation after
-   **every** acceptance, absent before the played move. The retained proof is
-   job-local, two-ply and capped at **512 work units**. Mere capturability,
-   pre-existing compensation, or a check without mate is insufficient.
-2. Verified retained offers receive the bounded common-root comparison described
-   in [brilliant-root-comparison.md](brilliant-root-comparison.md). Plain SEE
-   candidates retain the independent quality gates and existing MultiPV request;
-   they do not gain a targeted re-search.
+1. `SacrificeDetectionService` generates increased-SEE-risk candidates. Retained
+   offers additionally need new compensation after **every** acceptance, absent
+   before the played move: either a legal mate-in-one reply, or a safe material
+   regain of at least 100 CP that is at least 100 CP better than the pre-move
+   baseline. Moved offers compare origin and destination squares; unmoved offers
+   keep the stricter identical-acceptance gate. The retained proof is job-local,
+   two-ply and capped at **512 work units**. Mere capturability, pre-existing
+   compensation, an unsafe regain, or a check without mate is insufficient.
+2. Retained offers with verified **mate-in-one** evidence receive the bounded
+   common-root comparison described in
+   [brilliant-root-comparison.md](brilliant-root-comparison.md). Material-regain
+   evidence is weaker, so those candidates keep the ordinary independent quality
+   gates and MultiPV request. Plain SEE candidates do the same; they do not gain
+   a targeted re-search.
 3. `BrilliantMoveService` checks net material, finite/ranged quality, near-best
    play, position quality and completed legal alternatives. **Both paths now
    require a scored played root** and reject completed root evidence that says
@@ -51,7 +56,7 @@ Audit locations:
 | Resulting position | At least 0.45 expected points, inclusive |
 | Already-winning alternative | Reject if any alternative has at least 0.95 expected points |
 | Non-pawn offer | Piece value at least 300 |
-| Net offered material | Largest qualifying offer minus positive immediate material gain |
+| Net offered material | Largest qualifying offer minus positive immediate gain and any proved material regain |
 | Minimum net sacrifice, rating below 1000 | 100 CP |
 | Rating 1000–1599 | 150 CP |
 | Rating 1600+ or unknown | 200 CP |
@@ -139,6 +144,10 @@ classification priority. Acceptance sequences are replayed legally and mate is
 verified by check plus absence of evasions. Existing retained-offer tests cover
 Rfe1, blocked Qxh5, unrelated moves, pre-existing compensation, a second safe
 acceptance, Black-side symmetry, cancellation, budget exhaustion and undo safety.
+New deterministic tests cover a moved-piece retained offer, a new safe material
+regain, a pre-existing regain, whole-offer recovery, largest-single-offer
+arithmetic for simultaneous offers, immediate-gain subtraction, and a
+material-regain candidate through the full analysis pipeline.
 
 Separate live-engine analytical observations at depth 15:
 
@@ -189,7 +198,7 @@ Run from `backend/` in PowerShell:
 ```
 
 The manifest benchmark is read-only and opt-in; private inputs stay untracked.
-Final verification: **288 Maven tests, zero failures/errors/skips**, plus both
+Final verification: **336 Maven tests, zero failures/errors/skips**, plus both
 manifest depths (one benchmark test each) and the two live consistency/control
 benchmark tests passed. The full suite includes 22 new policy-control test
 executions and four metric tests; opt-in benchmark tests are reported separately.
@@ -204,12 +213,14 @@ existing internal service APIs.
 ## Still not solved
 
 SEE is a same-square material heuristic, not full tactical search. Retained
-proofs only cover new mate in one after acceptance; changed acceptance sets,
-longer tactics and positional compensation remain out of scope. Finite MultiPV
-root selection/depth and independent search instability remain. The EP sigmoid
-is not rating/phase/time-control calibrated; rating thresholds and winning gates
-are heuristic. Multiple simultaneous offers and later forced material gains
-are not fully accounted for by largest-offer-minus-immediate-gain arithmetic.
+proofs cover new mate in one and one safe new material regain after acceptance;
+changed acceptance sets for unmoved pieces, longer tactics and positional
+compensation remain out of scope. Finite MultiPV root selection/depth and
+independent search instability remain. The EP sigmoid is not
+rating/phase/time-control calibrated; rating thresholds and winning gates are
+heuristic. Multiple simultaneous offers use the largest single offer (only one
+can be captured), immediate gain is subtracted once, and proved regain is
+deducted from that offer; slower or multi-stage recoveries remain approximate.
 Direct/indirect externally labeled coverage is missing, and the small sample
 still has one unresolved positive mismatch. "Finalized" here means an audited,
 bounded, regression-tested policy baseline—not established Chess.com parity.

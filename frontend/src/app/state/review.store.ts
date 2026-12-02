@@ -1,7 +1,25 @@
 import { Injectable, signal, inject } from '@angular/core';
 import { CoachApiService } from '../api/coach-api.service';
-import { JobStatusResponse, ReviewError, ReviewJobResponse, ReviewResult } from '../api/api.types';
-import { Observable, Subscription, timer, exhaustMap, takeWhile, catchError, of, tap, throwError } from 'rxjs';
+import {
+  JobStatusResponse,
+  ReviewError,
+  ReviewJobResponse,
+  ReviewResult,
+} from '../api/api.types';
+import {
+  Observable,
+  Subscription,
+  timer,
+  exhaustMap,
+  takeWhile,
+  catchError,
+  of,
+  tap,
+  throwError,
+  EMPTY,
+} from 'rxjs';
+import { isRetryableError, toApiError } from '../core/http-errors';
+import { RecentAnalysesStore } from './recent-analyses.store';
 
 export type ReviewStatus =
   | 'idle'
@@ -16,11 +34,16 @@ export type ReviewStatus =
 @Injectable({ providedIn: 'root' })
 export class ReviewStore {
   private api = inject(CoachApiService);
+  private recent = inject(RecentAnalysesStore);
+
+  private static readonly MAX_POLL_RETRIES = 5;
 
   jobId = signal<string | null>(null);
   status = signal<ReviewStatus>('idle');
   result = signal<ReviewResult | null>(null);
   errorMsg = signal<string | null>(null);
+  /** True while polling is waiting to retry a transient network/overload error. */
+  retrying = signal(false);
 
   private pollSubscription?: Subscription;
   private pollingJobId: string | null = null;
@@ -37,67 +60,110 @@ export class ReviewStore {
     this.status.set('submitting');
     this.errorMsg.set(null);
     this.result.set(null);
+    this.retrying.set(false);
 
     return this.api.startReviewJob(pgn, depth).pipe(
       tap((res) => {
         this.jobId.set(res.id);
         this.status.set('queued');
+        this.recent.add({ id: res.id, pgn });
         this.pollJobStatus(res.id);
       }),
       catchError((err) => {
         this.handleError(err);
         return throwError(() => err);
-      })
+      }),
     );
   }
 
   private pollJobStatus(jobId: string) {
     this.stopPolling();
     this.pollingJobId = jobId;
+    this.retrying.set(false);
 
-    this.pollSubscription = timer(0, 1500).pipe(
-      exhaustMap(() => this.api.getJobStatus(jobId)),
-      takeWhile((res: JobStatusResponse) => res.state === 'QUEUED' || res.state === 'RUNNING', true),
-      catchError((err) => {
-        this.handleError(err);
-        return of(null);
-      })
-    ).subscribe({
-      next: (res) => {
-        if (!res) return;
+    let consecutiveErrors = 0;
+    let blockedUntil = 0;
 
-        switch (res.state) {
-          case 'SUCCEEDED':
-            this.pollingJobId = null;
-            this.status.set('completed');
-            this.fetchResult(jobId);
-            break;
-          case 'TIMED_OUT':
-            this.pollingJobId = null;
-            this.status.set('timed_out');
-            this.errorMsg.set('The analysis timed out on the server.');
-            break;
-          case 'CANCELLED':
-            this.pollingJobId = null;
-            this.status.set('cancelled');
-            this.errorMsg.set('The analysis was cancelled.');
-            break;
-          case 'FAILED':
-            this.pollingJobId = null;
-            this.status.set('failed');
-            this.errorMsg.set(this.explain(res.error, 'The analysis failed on the server.'));
-            break;
-          default:
-            this.status.set('running');
-        }
-      }
-    });
+    this.pollSubscription = timer(0, 1500)
+      .pipe(
+        exhaustMap(() => {
+          // Honour a Retry-After delay without issuing more requests.
+          if (Date.now() < blockedUntil) {
+            return of(null);
+          }
+
+          return this.api.getJobStatus(jobId).pipe(
+            tap(() => {
+              consecutiveErrors = 0;
+              blockedUntil = 0;
+              this.retrying.set(false);
+            }),
+            catchError((err) => {
+              if (
+                isRetryableError(err) &&
+                consecutiveErrors < ReviewStore.MAX_POLL_RETRIES
+              ) {
+                consecutiveErrors++;
+                const info = toApiError(err);
+                const waitSeconds =
+                  info.retryAfterSeconds ?? Math.min(30, 2 ** consecutiveErrors);
+                blockedUntil = Date.now() + waitSeconds * 1000;
+                this.retrying.set(true);
+                return of(null);
+              }
+              return throwError(() => err);
+            }),
+          );
+        }),
+        takeWhile(
+          (res) =>
+            res === null || res.state === 'QUEUED' || res.state === 'RUNNING',
+          true,
+        ),
+        catchError((err) => {
+          this.retrying.set(false);
+          this.handleError(err);
+          return EMPTY;
+        }),
+      )
+      .subscribe({
+        next: (res) => {
+          if (!res) return;
+
+          switch (res.state) {
+            case 'SUCCEEDED':
+              this.pollingJobId = null;
+              this.status.set('completed');
+              this.fetchResult(jobId);
+              break;
+            case 'TIMED_OUT':
+              this.pollingJobId = null;
+              this.status.set('timed_out');
+              this.errorMsg.set('The analysis timed out on the server.');
+              break;
+            case 'CANCELLED':
+              this.pollingJobId = null;
+              this.status.set('cancelled');
+              this.errorMsg.set('The analysis was cancelled.');
+              break;
+            case 'FAILED':
+              this.pollingJobId = null;
+              this.status.set('failed');
+              this.errorMsg.set(
+                this.explain(res.error, 'The analysis failed on the server.'),
+              );
+              break;
+            default:
+              this.status.set('running');
+          }
+        },
+      });
   }
 
   private fetchResult(jobId: string) {
     this.api.getJobResult(jobId).subscribe({
       next: (result) => this.result.set(result),
-      error: (err) => this.handleError(err)
+      error: (err) => this.handleError(err),
     });
   }
 
@@ -128,7 +194,7 @@ export class ReviewStore {
         this.cancelPending = false;
         if (this.jobId() !== id) return;
         this.handleError(err);
-      }
+      },
     });
   }
 
@@ -136,11 +202,12 @@ export class ReviewStore {
     this.pollSubscription?.unsubscribe();
     this.pollSubscription = undefined;
     this.pollingJobId = null;
+    this.retrying.set(false);
   }
 
-  private handleError(err: any) {
+  private handleError(err: unknown) {
     this.status.set('failed');
-    this.errorMsg.set(this.explain(err?.error, 'An error occurred during analysis.'));
+    this.errorMsg.set(this.explain(toApiError(err), 'An error occurred during analysis.'));
   }
 
   /**
@@ -150,13 +217,20 @@ export class ReviewStore {
   private explain(reason: unknown, fallback: string): string {
     if (typeof reason === 'string' && reason.trim()) return reason;
 
-    const error = (reason && typeof reason === 'object' ? reason : {}) as Partial<ReviewError>;
-    const message = typeof error.message === 'string' && error.message.trim()
-      ? error.message
-      : fallback;
+    const error = (reason && typeof reason === 'object' ? reason : {}) as Partial<ReviewError> & {
+      retryAfterSeconds?: number | null;
+    };
+    const message =
+      typeof error.message === 'string' && error.message.trim()
+        ? error.message
+        : fallback;
 
     if (error.code === 'ENGINE_UNAVAILABLE') {
       return `${message} Set STOCKFISH_PATH to your Stockfish binary and restart the backend.`;
+    }
+
+    if (typeof error.retryAfterSeconds === 'number') {
+      return `${message} Try again in ${error.retryAfterSeconds} seconds.`;
     }
 
     return message;
@@ -168,7 +242,11 @@ export class ReviewStore {
    * requests.
    */
   resumeAnalysis(jobId: string) {
-    if (this.pollingJobId === jobId && this.pollSubscription && !this.pollSubscription.closed) {
+    if (
+      this.pollingJobId === jobId &&
+      this.pollSubscription &&
+      !this.pollSubscription.closed
+    ) {
       return;
     }
 
@@ -177,6 +255,7 @@ export class ReviewStore {
     this.errorMsg.set(null);
     this.result.set(null);
     this.cancelPending = false;
+    this.retrying.set(false);
     this.pollJobStatus(jobId);
   }
 }

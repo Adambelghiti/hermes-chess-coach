@@ -2,39 +2,50 @@
 
 The original SEE algorithm and increased-risk candidate path are unchanged.
 An additional, deliberately conservative path recognizes a piece that was
-already hanging when the played move creates **new mate-in-one compensation
-after acceptance**. This is candidate evidence, not an automatic BRILLIANT label.
+already hanging when the played move creates **new compensation after
+acceptance**. Two kinds of compensation are proved: mate in one, or a safe
+material regain worth at least a pawn that did not exist before the move. This
+is candidate evidence, not an automatic BRILLIANT label.
+
+The path covers both unmoved offers and a piece that moved to the offered
+square. For a moved piece, the proof compares the piece's origin before the move
+with its destination after the move. For an unmoved piece, the acceptance
+choices must be identical before and after. The pre-move comparison gives the
+opponent a hypothetical turn and clears en passant, as in the existing SEE
+comparison. It rejects a pre-move comparison with the opponent's king already in
+check.
 
 ## Proof requirements
 
-`SacrificeDetectionService` considers an unmoved non-pawn piece only when its
-opponent capture gain is positive and identical before and after the move.
-`RetainedOfferSearch` then compares the same legal capture choices on that
-piece's square in both positions. The pre-move comparison gives the opponent a
-hypothetical turn and clears en passant, as in the existing SEE comparison.
-It rejects a pre-move comparison with the opponent's king already in check.
+For **every** legal acceptance, before the played move there must be no legal
+mate-in-one reply after that acceptance. This negative proof searches all legal
+replies. After the played move, the same acceptance must yield either:
 
-For **every** legal acceptance:
+1. A legal mating reply. Replies can move to any square; they are not restricted
+   to recapturing the accepting piece. A reply is mate only if it checks the
+   opponent and leaves no legal evasion. Check alone, stalemate, or a
+   geometrically plausible but illegal move is not sufficient.
+2. A safe material regain. The side to move after the acceptance must be able to
+   win at least **100 CP** by SEE on some occupied target, and that regain must
+   exceed the best pre-move regain for the same acceptance by at least **100 CP**.
+   Pre-existing captures, unsafe exchanges, and a regain that merely restores the
+   whole offer do not count. If the regain recovers the full offered value, no
+   sacrifice candidate is produced.
 
-1. Before the played move, there must be no legal mate-in-one reply after that
-   acceptance. This negative proof searches all legal replies.
-2. After the played move, there must be a legal mating reply. Replies can move
-   to any square; they are not restricted to recapturing the accepting piece.
-3. A reply is mate only if it checks the opponent and leaves no legal evasion.
-   Check alone, stalemate, or a geometrically plausible but illegal move is not
-   sufficient.
-
-If any acceptance cannot be proved poisoned, or the acceptance choices differ
-between positions, the retained-offer path returns no candidate. Ordinary SEE
-candidates remain independent of this path.
+If any acceptance cannot be proved, or the acceptance choices differ between
+positions for an unmoved piece, the retained-offer path returns no candidate.
+Ordinary SEE candidates remain independent of this path.
 
 The candidate keeps the actual `beforeRisk` and `afterRisk`; they need not
-differ. Its `sacrificeValue` is the retained offered gain (`afterRisk`), rather
-than a risk delta. Its immutable `retainedOfferEvidence` lists each acceptance
-and one verified mating reply in UCI notation. Existing increased-risk candidates
-have an empty evidence list. The original seven-argument candidate constructor
-remains available. No review HTTP response shape has changed: candidates are
-internal; `brilliantDetails` retains its existing fields.
+differ. Mate evidence leaves `sacrificeValue` at the retained offered gain
+(`afterRisk`). Material-regain evidence reduces it by the guaranteed regain, and
+the net value is the minimum regain across all acceptances; a net value of zero
+produces no candidate. Its immutable `retainedOfferEvidence` lists each
+acceptance, one verified mating reply or `null`, and the proved `regainedMaterial`
+in centipawns. Existing increased-risk candidates have an empty evidence list.
+The original seven-argument candidate constructor remains available. No review
+HTTP response shape has changed: candidates are internal; `brilliantDetails`
+retains its existing fields.
 
 ## Verified example
 
@@ -48,6 +59,17 @@ The queen on h5 is **not** a candidate: the d5 pawn still blocks `...Qxh5`.
 Neither the rook on e1 nor the later game continuation is used as sacrifice
 evidence. Tests use an inline PGN fixture, not files in `examples/calibration/`.
 A color-reflected position verifies the same proof for Black.
+
+Two deterministic extensions are covered separately:
+
+- **Moved-piece mate.** From `6k1/5ppp/8/8/1p2b3/2N5/8/K3R3 w - - 0 1`, after
+  `Nc3-d5` the knight is offered on d5. `...Bxd5` vacates e4 and allows `Re8#`.
+  The proof compares the knight's origin c3 with its destination d5.
+- **Material regain.** From `7k/p7/8/8/2Bq4/8/N7/RK6 w - - 0 1`, after
+  `Na2-c1` the c4 bishop remains offered. `...Qxc4` is answered by `Rxa7`,
+  a safe 100 CP regain that did not exist before the move, so the 300 CP offer
+  becomes a 200 CP net sacrifice. A black rook on a7 raises the regain to the
+  whole offer and removes the candidate.
 
 ## Resource and cancellation behavior
 
@@ -70,9 +92,11 @@ A color-reflected position verifies the same proof for Black.
 
 ## Remaining limitations
 
-This first improvement does **not** detect longer mating sequences, non-mating
-checks that win material, positional compensation, moved-piece retained offers,
-reduced-but-positive SEE risk, pawn offers, or changed acceptance sets. Its
+This improvement does **not** detect longer mating sequences, non-mating checks
+that win material, positional compensation, reduced-but-positive SEE risk, pawn
+offers, or changed acceptance sets for unmoved pieces. Material regain is
+limited to one safe SEE capture worth at least 100 CP and at least 100 CP better
+than the pre-move baseline; slower or positional recovery is out of scope. Its
 all-acceptances requirement can deliberately miss valid sacrifices. The
 hypothetical pre-move opponent turn is a counterfactual comparison, not a legal
 continuation of the actual game.

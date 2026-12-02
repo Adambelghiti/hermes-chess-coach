@@ -1,29 +1,34 @@
 .chart-container {
   width: 100%;
-  height: 150px; /* Ajuste la hauteur selon tes besoins */
-  background: #1e1e1e;
-  border: 1px solid #333;
-  border-radius: 4px;
+  height: 150px;
   margin-top: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
   overflow: hidden;
-  
+
   svg {
+    display: block;
     width: 100%;
     height: 100%;
-    display: block;
   }
 }
 
 .midline {
-  stroke: #555;
+  stroke: var(--border);
   stroke-width: 0.5;
   stroke-dasharray: 2 2;
 }
 
+.eval-area {
+  fill: url(#evalFill);
+  stroke: none;
+}
+
 .eval-line {
   fill: none;
-  stroke: #cd7f32; /* Couleur bronze */
+  stroke: var(--accent);
   stroke-width: 1.5;
-  vector-effect: non-scaling-stroke; /* Garde l'épaisseur de la ligne constante */
+  vector-effect: non-scaling-stroke;
   stroke-linejoin: round;
 }

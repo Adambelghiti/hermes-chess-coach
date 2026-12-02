@@ -235,4 +235,65 @@ describe('ReviewStore', () => {
     expect(store.jobId()).toBe('job-2');
     expect(store.result()).toBeNull();
   });
+
+  it('retries a transient polling error instead of failing the review', async () => {
+    submit('job-retry');
+
+    await vi.advanceTimersByTimeAsync(1);
+    http.expectOne('/api/reviews/jobs/job-retry').flush(
+      { status: 503, code: 'UPSTREAM_UNAVAILABLE', message: 'temporarily down' },
+      { status: 503, statusText: 'Service Unavailable' },
+    );
+
+    expect(store.retrying()).toBe(true);
+    expect(store.status()).not.toBe('failed');
+
+    // First backoff is 2 seconds; the timer ticks at 1.5s and 3s.
+    await vi.advanceTimersByTimeAsync(3000);
+    http
+      .expectOne('/api/reviews/jobs/job-retry')
+      .flush({ id: 'job-retry', state: 'RUNNING' });
+
+    expect(store.retrying()).toBe(false);
+    expect(store.status()).toBe('running');
+
+    // Finish the stream so the polling subscription does not leak between tests.
+    await vi.advanceTimersByTimeAsync(1500);
+    http.expectOne('/api/reviews/jobs/job-retry').flush({
+      id: 'job-retry',
+      state: 'FAILED',
+      error: { status: 503, code: 'ENGINE_UNAVAILABLE', message: 'down' },
+    });
+  });
+
+  it('honours Retry-After before polling again', async () => {
+    submit('job-429');
+
+    await vi.advanceTimersByTimeAsync(1);
+    http.expectOne('/api/reviews/jobs/job-429').flush(
+      { status: 429, code: 'RATE_LIMITED', message: 'slow down' },
+      {
+        status: 429,
+        statusText: 'Too Many Requests',
+        headers: { 'Retry-After': '5' },
+      },
+    );
+
+    expect(store.retrying()).toBe(true);
+
+    // The 5-second block skips the 1.5s, 3s and 4.5s ticks; 6s issues a request.
+    await vi.advanceTimersByTimeAsync(6000);
+    http
+      .expectOne('/api/reviews/jobs/job-429')
+      .flush({ id: 'job-429', state: 'RUNNING' });
+
+    expect(store.retrying()).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1500);
+    http.expectOne('/api/reviews/jobs/job-429').flush({
+      id: 'job-429',
+      state: 'FAILED',
+      error: { status: 503, code: 'ENGINE_UNAVAILABLE', message: 'down' },
+    });
+  });
 });

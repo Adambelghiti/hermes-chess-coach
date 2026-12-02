@@ -1,63 +1,186 @@
 <div class="import-container">
-  <h1>Import a Game</h1>
+  <header class="page-head">
+    <h1>Import a game</h1>
+    <p class="subtitle">Paste a PGN or pull a recent game from Chess.com.</p>
+  </header>
 
-  <!-- Barre d'onglets -->
-  <div class="tabs">
-    <button 
-      [class.active]="activeTab() === 'pgn'" 
-      (click)="activeTab.set('pgn')">
+  <div class="tabs" role="tablist" aria-label="Import source">
+    <button
+      type="button"
+      role="tab"
+      id="tab-pgn"
+      [attr.aria-selected]="activeTab() === 'pgn'"
+      [class.active]="activeTab() === 'pgn'"
+      (click)="activeTab.set('pgn')"
+    >
       Paste PGN
     </button>
-    <button 
-      [class.active]="activeTab() === 'player'" 
-      (click)="activeTab.set('player')">
-      Chess.com Player
+    <button
+      type="button"
+      role="tab"
+      id="tab-player"
+      [attr.aria-selected]="activeTab() === 'player'"
+      [class.active]="activeTab() === 'player'"
+      (click)="activeTab.set('player')"
+    >
+      Chess.com player
     </button>
   </div>
 
-  <!-- Contenu de l'onglet PGN -->
   @if (activeTab() === 'pgn') {
-    <div class="tab-content">
-      <p>Paste the PGN (Portable Game Notation) of the game you want to review.</p>
-      <textarea 
-        rows="10" 
+    <section class="tab-content" role="tabpanel" aria-labelledby="tab-pgn">
+      <label class="field-label" for="pgn-input">PGN</label>
+      <textarea
+        id="pgn-input"
+        rows="10"
         placeholder="[Event &quot;...&quot;]&#10;1. e4 e5 2. Nf3 Nc6..."
         [ngModel]="pgnInput()"
-        (ngModelChange)="pgnInput.set($event)">
-      </textarea>
+        (ngModelChange)="pgnInput.set($event)"
+      ></textarea>
 
       <div class="options">
-        <label>Engine Depth: {{depth()}} </label>
-        <input 
-        type="range"
-        min="8"
-        max="16"
-        [ngModel]="depth()"
-        (ngModelChange)="depth.set($event)"
-        >
-        <small>(Higher = slower but more accurate)</small>
+        <label for="depth">Engine depth: <strong>{{ depth() }}</strong></label>
+        <input
+          id="depth"
+          type="range"
+          min="8"
+          max="16"
+          [ngModel]="depth()"
+          (ngModelChange)="depth.set($event)"
+        />
+        <small>Higher is slower but more accurate.</small>
       </div>
-      
-      <button class="btn-primary" (click)="validatePgn()">Validate & Preview</button>
 
-      <!-- Affichage du statut -->
-      @if (pgnStatus()) {
-        <div class="status-message" [class.error]="pgnStatus()?.type === 'error'" [class.success]="pgnStatus()?.type === 'success'">
-          {{ pgnStatus()?.message }}
-        </div>
+      <div class="actions">
+        <button type="button" class="btn-primary" (click)="validatePgn()">Analyse game</button>
+      </div>
+
+      @if (pgnStatus(); as status) {
+        <p
+          class="status-message"
+          [class.error]="status.type === 'error'"
+          [class.success]="status.type === 'success'"
+          role="status"
+          aria-live="polite"
+        >
+          {{ status.message }}
+        </p>
       }
-    </div>
+    </section>
   }
 
-  <!-- Contenu de l'onglet Joueur -->
   @if (activeTab() === 'player') {
-    <div class="tab-content">
-      <p>Search for a Chess.com player to browse their recent games.</p>
+    <section class="tab-content" role="tabpanel" aria-labelledby="tab-player">
+      <label class="field-label" for="player-search">Chess.com username</label>
       <div class="search-bar">
-        <input type="text" placeholder="Username (e.g. MagnusCarlsen)" />
-        <button class="btn-primary">Search</button>
+        <input
+          id="player-search"
+          type="text"
+          placeholder="e.g. MagnusCarlsen"
+          autocomplete="off"
+          [ngModel]="playerSearch()"
+          (ngModelChange)="playerSearch.set($event)"
+          (keyup.enter)="searchPlayer()"
+        />
+        <button
+          type="button"
+          class="btn-primary"
+          (click)="searchPlayer()"
+          [disabled]="playerLoading() || !playerSearch().trim()"
+        >
+          {{ playerLoading() ? 'Searching…' : 'Search' }}
+        </button>
       </div>
-      <p class="hint">Player search will be connected to the backend in the next step.</p>
-    </div>
+
+      @if (playerStatus(); as status) {
+        <p
+          class="status-message"
+          [class.error]="status.type === 'error'"
+          [class.success]="status.type === 'success'"
+          role="status"
+          aria-live="polite"
+        >
+          {{ status.message }}
+        </p>
+      }
+
+      @if (player(); as profile) {
+        <article class="player-card">
+          <div>
+            <h2>
+              @if (profile.title) {
+                <span class="title">{{ profile.title }}</span>
+              }
+              {{ profile.username }}
+            </h2>
+            @if (profile.url) {
+              <a [href]="profile.url" target="_blank" rel="noopener noreferrer">
+                View on Chess.com
+              </a>
+            }
+          </div>
+        </article>
+      }
+
+      @if (archives().length > 0) {
+        <div class="archive-picker">
+          <label for="archive">Month</label>
+          <select
+            id="archive"
+            [ngModel]="selectedArchiveUrl()"
+            (ngModelChange)="onArchiveChange($event)"
+          >
+            @for (archive of archives(); track archive.url) {
+              <option [value]="archive.url">{{ archive.label }}</option>
+            }
+          </select>
+        </div>
+      }
+
+      @if (gamesLoading()) {
+        <div class="loading-row" role="status" aria-live="polite">
+          <span class="spinner small" aria-hidden="true"></span>
+          Loading games…
+        </div>
+      } @else if (games().length > 0) {
+        <ul class="games-list">
+          @for (game of games(); track game.url || $index) {
+            <li class="game-row">
+              <div class="game-meta">
+                <span class="time-class">{{ timeClassLabel(game.time_class) }}</span>
+                <span class="players">
+                  <span class="white">
+                    {{ game.white.username || 'White' }}
+                    @if (game.white.rating) {
+                      <span class="rating">({{ game.white.rating }})</span>
+                    }
+                  </span>
+                  <span class="vs">vs</span>
+                  <span class="black">
+                    {{ game.black.username || 'Black' }}
+                    @if (game.black.rating) {
+                      <span class="rating">({{ game.black.rating }})</span>
+                    }
+                  </span>
+                </span>
+                <span class="result">
+                  {{ game.white.result || '—' }} / {{ game.black.result || '—' }}
+                </span>
+              </div>
+              <button
+                type="button"
+                class="btn-secondary"
+                (click)="analyzeGame(game)"
+                [disabled]="!game.pgn"
+              >
+                Analyse
+              </button>
+            </li>
+          }
+        </ul>
+      } @else if (player() && !gamesLoading() && !playerStatus()) {
+        <p class="hint">No games to show for this month.</p>
+      }
+    </section>
   }
 </div>

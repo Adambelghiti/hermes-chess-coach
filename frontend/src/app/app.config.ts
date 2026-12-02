@@ -7,8 +7,7 @@ import { authInterceptor } from './core/auth.interceptor';
 export const appConfig: ApplicationConfig = {
   providers: [
     provideRouter(routes),
-    provideHttpClient(withInterceptors([
-      authInterceptor])),
-    provideZonelessChangeDetection()
-  ]
+    provideHttpClient(withInterceptors([authInterceptor])),
+    provideZonelessChangeDetection(),
+  ],
 };
