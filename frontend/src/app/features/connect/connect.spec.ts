@@ -105,4 +105,27 @@ describe('Connect', () => {
 
     expect(session.token()).toBe('previous-token');
   });
+
+  it('remembers when the backend reports no configured engine', () => {
+    component.tokenInput.set('good-token');
+
+    component.onConnect();
+
+    http.expectOne('/api/coach/status').flush({
+      application: 'Hermes Chess Coach',
+      status: 'READY',
+      engine: 'NOT_CONFIGURED',
+      version: '0.1.0',
+    });
+
+    expect(TestBed.inject(SessionStore).engineConfigured()).toBe(false);
+  });
+
+  it('explains why the session ended when redirected after a 401', () => {
+    TestBed.inject(SessionStore).markExpired();
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text.toLowerCase()).toContain('session expired');
+  });
 });

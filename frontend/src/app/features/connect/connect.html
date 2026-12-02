@@ -12,6 +12,10 @@
     (keyup.enter)="onConnect()"
     />
 
+    @if (session.sessionExpired() && !errorMsg()){
+        <p class="notice">Your session expired. Paste a new token to continue.</p>
+    }
+
     @if (errorMsg()){
         <p class="error"> {{errorMsg()}} </p>
     }

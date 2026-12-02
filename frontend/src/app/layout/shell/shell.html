@@ -1,10 +1,17 @@
 <div class="app-layout">
-  <header style="padding: 1rem; background: #222; display: flex; gap: 1rem;">
+  <header style="padding: 1rem; background: #222; display: flex; gap: 1rem; align-items: center;">
     <a routerLink="/" style="color: white; text-decoration: none;">Dashboard</a>
     <a routerLink="/import" style="color: #cd7f32; text-decoration: none; font-weight: bold;">Import Game</a>
+    <button type="button" (click)="logout()" style="margin-left: auto; cursor: pointer;">Log out</button>
   </header>
-  
+
+  @if (session.engineConfigured() === false) {
+    <div class="engine-warning" role="alert" style="padding: 0.75rem 1rem; background: #7a1f1f; color: #fff;">
+      The chess engine is not configured. Set STOCKFISH_PATH to your Stockfish binary and restart the backend before starting an analysis.
+    </div>
+  }
+
   <main style="padding: 2rem;">
-    <router-outlet></router-outlet> 
+    <router-outlet></router-outlet>
   </main>
 </div>

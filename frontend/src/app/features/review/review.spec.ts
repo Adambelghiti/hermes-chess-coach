@@ -55,6 +55,17 @@ describe('Review', () => {
     expect(text).toContain('The analysis timed out on the server.');
   });
 
+  it('renders a recovery screen when the analysis is cancelled', async () => {
+    store.status.set('cancelled');
+    store.errorMsg.set('The analysis was cancelled.');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Analysis cancelled');
+    expect(text).toContain('The analysis was cancelled.');
+  });
+
   it('wires the failure screen back button to the router', async () => {
     store.status.set('failed');
     store.errorMsg.set('boom');

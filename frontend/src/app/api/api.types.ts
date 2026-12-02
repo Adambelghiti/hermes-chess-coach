@@ -1,3 +1,14 @@
+export interface CoachStatus {
+    application?: string;
+    status?: string;
+    /**
+     * CONFIGURED only when the backend resolved a Stockfish binary.
+     * Older servers may omit this field entirely.
+     */
+    engine?: 'CONFIGURED' | 'NOT_CONFIGURED' | string;
+    version?: string;
+}
+
 export interface ReviewJobResponse {
     id: string;
     state: ReviewJobState;

@@ -1,7 +1,7 @@
 <div class="review-container">
   <h1>Game Analysis</h1>
 
-  @if (reviewStore.status() === 'running' || reviewStore.status() === 'queued') {
+  @if (reviewStore.status() === 'submitting' || reviewStore.status() === 'running' || reviewStore.status() === 'queued') {
     <div class="loading-state">
       <div class="spinner"></div>
       <h2>Analyzing game...</h2>
@@ -10,7 +10,7 @@
     </div>
   }
 
-  @if (reviewStore.status() === 'failed') {
+  @if (reviewStore.status() === 'failed' || reviewStore.status() === 'timed_out') {
     <div class="error-state">
       <h2>Error</h2>
       <p>{{ reviewStore.errorMsg() }}</p>
@@ -18,12 +18,53 @@
     </div>
   }
 
+  @if (reviewStore.status() === 'cancelled') {
+    <div class="error-state">
+      <h2>Analysis cancelled</h2>
+      <p>{{ reviewStore.errorMsg() }}</p>
+      <button routerLink="/import">Start another analysis</button>
+    </div>
+  }
+
   @if (reviewStore.status() === 'completed' && reviewStore.result()) {
+        <!-- PANNEAU DE STATISTIQUES -->
+    <div class="stats-panel">
+      <!-- Stats des Blancs -->
+      <div class="player-card">
+        <h3>{{ reviewStore.result()!.statistics.white.playerName }} (White)</h3>
+        <p class="accuracy">
+          Avg CPL: <strong>{{ reviewStore.result()!.statistics.white.averageCentipawnLoss !== null ? (reviewStore.result()!.statistics.white.averageCentipawnLoss | number:'1.0-1') : '—' }}</strong>
+        </p>
+        <div class="badges-row">
+          <span class="badge BEST">Best: {{ reviewStore.result()!.statistics.white.classificationCounts['BEST'] || 0 }}</span>
+          <span class="badge EXCELLENT">Excellent: {{ reviewStore.result()!.statistics.white.classificationCounts['EXCELLENT'] || 0 }}</span>
+          <span class="badge MISTAKE">Mistakes: {{ reviewStore.result()!.statistics.white.classificationCounts['MISTAKE'] || 0 }}</span>
+          <span class="badge BLUNDER">Blunders: {{ reviewStore.result()!.statistics.white.classificationCounts['BLUNDER'] || 0 }}</span>
+        </div>
+      </div>
+
+      <!-- Stats des Noirs -->
+      <div class="player-card">
+        <h3>{{ reviewStore.result()!.statistics.black.playerName }} (Black)</h3>
+        <p class="accuracy">
+          Avg CPL: <strong>{{ reviewStore.result()!.statistics.black.averageCentipawnLoss !== null ? (reviewStore.result()!.statistics.black.averageCentipawnLoss | number:'1.0-1') : '—' }}</strong>
+        </p>
+        <div class="badges-row">
+          <span class="badge BEST">Best: {{ reviewStore.result()!.statistics.black.classificationCounts['BEST'] || 0 }}</span>
+          <span class="badge EXCELLENT">Excellent: {{ reviewStore.result()!.statistics.black.classificationCounts['EXCELLENT'] || 0 }}</span>
+          <span class="badge MISTAKE">Mistakes: {{ reviewStore.result()!.statistics.black.classificationCounts['MISTAKE'] || 0 }}</span>
+          <span class="badge BLUNDER">Blunders: {{ reviewStore.result()!.statistics.black.classificationCounts['BLUNDER'] || 0 }}</span>
+        </div>
+      </div>
+    </div>
+
     <div class="analysis-workspace">
       
       <!-- COLONNE GAUCHE : LE PLATEAU -->
       <div class="board-container">
         <app-board [fen]="reviewStore.result()!.positions[currentPly()]"></app-board>
+        <app-eval-chart [moves]="reviewStore.result()!.moves"></app-eval-chart>
+
       </div>
 
       <!-- COLONNE DROITE : LA LISTE DES COUPS -->

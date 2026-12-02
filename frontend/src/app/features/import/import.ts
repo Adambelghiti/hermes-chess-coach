@@ -40,14 +40,15 @@ export class ImportComponent {
         return;
       }
 
-      this.reviewStore.startAnalysis(rawPgn, this.depth());
-      
-        setTimeout(() => {
-          const currentJobId = this.reviewStore.jobId();
-          if (currentJobId) {
-            this.router.navigate(['/review', currentJobId]);
-          }
-        }, 100);
+      this.pgnStatus.set({ type: 'success', message: 'Game accepted. Starting analysis...' });
+
+      this.reviewStore.startAnalysis(rawPgn, this.depth()).subscribe({
+        next: (job) => this.router.navigate(['/review', job.id]),
+        error: () => this.pgnStatus.set({
+          type: 'error',
+          message: 'The server rejected this game. Check the PGN and try again.',
+        }),
+      });
     }
      catch (error){
       this.pgnStatus.set({type:'error', message:'Invalid PGN format.'});

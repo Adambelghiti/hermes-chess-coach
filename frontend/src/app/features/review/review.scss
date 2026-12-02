@@ -63,3 +63,28 @@
   &[data-class="BLUNDER"] { background-color: #F44336; }
   &[data-class="BRILLIANT"] { background-color: #00BCD4; }
 }
+
+.stats-panel {
+  display: flex;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.player-card {
+  flex: 1;
+  background: #1e1e1e;
+  border: 1px solid #333;
+  border-radius: 4px;
+  padding: 1rem;
+  
+  h3 { margin-top: 0; font-size: 1.1rem; color: #fff; }
+  .accuracy { font-size: 1.2rem; color: #aaa; }
+}
+
+.badges-row {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.5rem;
+}
