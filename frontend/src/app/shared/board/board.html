@@ -1,12 +1,34 @@
-<div class="chessboard">
-  @for (row of board(); track $index; let rowIndex = $index) {
-    @for (piece of row; track $index; let colIndex = $index) {
-      <!-- La formule de l'échiquier : (ligne + colonne) % 2 -->
-      <div class="square" [class.dark]="(rowIndex + colIndex) % 2 === 1">
-        @if (piece) {
-          <span class="piece">{{ getPieceSymbol(piece) }}</span>
+<div class="board-frame">
+  <div
+    class="chessboard"
+    [class.flipped]="orientation() === 'black'"
+    role="img"
+    [attr.aria-label]="'Chess board, ' + (orientation() === 'black' ? 'Black' : 'White') + ' at the bottom'"
+  >
+    @for (square of squares(); track square.name) {
+      <div
+        class="square"
+        [class.light]="square.light"
+        [class.dark]="!square.light"
+        [class.last-move]="square.isLastMove"
+        [class.check]="square.isCheck"
+      >
+        @if (square.piece) {
+          <img
+            class="piece"
+            [src]="pieceSource(square.piece)"
+            [alt]="pieceAlt(square.piece)"
+            draggable="false"
+          />
+        }
+
+        @if (square.fileLabel) {
+          <span class="coord file" [class.on-light]="square.light">{{ square.fileLabel }}</span>
+        }
+        @if (square.rankLabel) {
+          <span class="coord rank" [class.on-light]="square.light">{{ square.rankLabel }}</span>
         }
       </div>
     }
-  }
+  </div>
 </div>

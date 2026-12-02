@@ -102,16 +102,29 @@ public class SacrificeDetectionService {
             List<RetainedOfferEvidence> evidence = List.of();
             if (sacrificeValue == 0) {
                 // Retained offers are a separate proof, not a relaxation of SEE.
-                // Pawns, moved pieces and reduced/zero risk remain out of scope.
-                if (movedPiece || pieceValue < 300 || beforeRisk <= 0 || afterRisk != beforeRisk) {
+                // Pawns and reduced/zero risk remain out of scope.
+                if (pieceValue < 300 || beforeRisk <= 0 || afterRisk != beforeRisk) {
                     continue;
                 }
                 if (retainedOffers == null) {
                     retainedOffers = new RetainedOfferSearch(beforeThreatFen, move.afterFen());
                 }
-                evidence = retainedOffers.find(square);
+                // A moved piece is compared at its origin and destination; an
+                // unmoved piece keeps the stricter identical-acceptance gate.
+                evidence = movedPiece
+                        ? retainedOffers.find(from, to, false, true)
+                        : retainedOffers.find(square, square, true, true);
                 if (evidence.isEmpty()) continue;
-                sacrificeValue = afterRisk;
+
+                // Mate evidence justifies the offer but does not reduce its
+                // material value. A proved material regain does reduce it.
+                int guaranteedRegain = evidence.stream()
+                        .filter(item -> !item.mating())
+                        .mapToInt(RetainedOfferEvidence::regainedMaterial)
+                        .min()
+                        .orElse(0);
+                sacrificeValue = Math.max(0, afterRisk - guaranteedRegain);
+                if (sacrificeValue == 0) continue;
             }
 
             candidates.add(new SacrificeCandidate(

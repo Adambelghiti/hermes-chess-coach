@@ -173,6 +173,72 @@ class BrilliantMoveServiceTest {
         assertFalse(advanced.brilliant());
     }
 
+    private PlayedMove captureMove() {
+        return new PlayedMove(
+                1, 1, "WHITE", "Player", 1500, "e4d5", "exd5",
+                "4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1",
+                "4k3/8/8/3P4/8/8/8/4K3 b - - 0 1"
+        );
+    }
+
+    private MoveAnalysisResponse captureAnalysis() {
+        return new MoveAnalysisResponse(
+                "e4d5", 50, -50, null, null, 0,
+                0.53, 0.52, 0.01, MoveClassification.EXCELLENT
+        );
+    }
+
+    private MultiPvResponse captureAlternatives() {
+        return new MultiPvResponse("e4d5", List.of(
+                new EngineLine(1, 15, 50, null, List.of("e4d5")),
+                new EngineLine(2, 15, 0, null, List.of("e4e5"))
+        ));
+    }
+
+    @Test
+    void multipleSimultaneousOffersUseLargestSingleOfferNotTheirSum() {
+        var candidates = List.of(
+                new SacrificeCandidate("D4", "Q", 900, 0, 900, 900, true),
+                new SacrificeCandidate("E4", "R", 500, 0, 500, 500, true)
+        );
+
+        BrilliantMoveResponse result = service.evaluateBrilliantMove(
+                createMove(1500), createAnalysis(0.53, 0.52), candidates, createAlternatives(0));
+
+        assertTrue(result.brilliant());
+        assertEquals(900, result.sacrificeValue(),
+                "Only one offered piece can be captured, so offers are not summed");
+    }
+
+    @Test
+    void immediateGainIsSubtractedOnceFromTheLargestOffer() {
+        var candidates = List.of(
+                new SacrificeCandidate("D4", "Q", 900, 0, 900, 900, true),
+                new SacrificeCandidate("E4", "R", 500, 0, 500, 500, true)
+        );
+
+        BrilliantMoveResponse result = service.evaluateBrilliantMove(
+                captureMove(), captureAnalysis(), candidates, captureAlternatives());
+
+        assertTrue(result.brilliant());
+        assertEquals(800, result.sacrificeValue(),
+                "900 largest offer minus the 100 pawn captured by the played move");
+    }
+
+    @Test
+    void candidateSacrificeValueIsAlreadyNetOfMaterialRegain() {
+        var candidates = List.of(
+                new SacrificeCandidate("C4", "B", 300, 300, 300, 200, false)
+        );
+
+        BrilliantMoveResponse result = service.evaluateBrilliantMove(
+                createMove(1500), createAnalysis(0.53, 0.52), candidates, createAlternatives(0));
+
+        assertTrue(result.brilliant());
+        assertEquals(200, result.sacrificeValue(),
+                "Material regain is already deducted when the candidate is built");
+    }
+
     @Test
     void shouldRejectDuplicateAlternativeRoots() {
         MultiPvResponse duplicates = new MultiPvResponse("f3e5", List.of(

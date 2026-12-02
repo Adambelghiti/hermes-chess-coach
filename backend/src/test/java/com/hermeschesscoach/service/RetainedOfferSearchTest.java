@@ -1,8 +1,11 @@
 package com.hermeschesscoach.service;
 
 import com.github.bhlangonijr.chesslib.Square;
+import com.hermeschesscoach.dto.PlayedMove;
+import com.hermeschesscoach.dto.RetainedOfferEvidence;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.hermeschesscoach.service.RetainedOfferDetectionTest.*;
@@ -12,6 +15,37 @@ import static org.mockito.Mockito.*;
 class RetainedOfferSearchTest {
     private RetainedOfferSearch search(int budget) throws Exception {
         return new RetainedOfferSearch(BEFORE.replace(" w ", " b "), rfe1().afterFen(), budget);
+    }
+
+    @Test
+    void materialRegainIsProvedPerAcceptanceAndRecorded() throws Exception {
+        PlayedMove move = materialRegainMove();
+        RetainedOfferSearch search = new RetainedOfferSearch(
+                move.beforeFen().replace(" w ", " b "), move.afterFen());
+
+        assertEquals(List.of(new RetainedOfferEvidence("d4c4", null, 100)),
+                search.find(Square.C4, Square.C4, true, true));
+        assertTrue(search.find(Square.C4).isEmpty(), "Mate-only proof must not accept material regain");
+    }
+
+    @Test
+    void movedPieceProofComparesOriginAndDestination() throws Exception {
+        PlayedMove move = movedOffer();
+        RetainedOfferSearch search = new RetainedOfferSearch(
+                move.beforeFen().replace(" w ", " b "), move.afterFen());
+
+        assertEquals(List.of(new RetainedOfferEvidence("e4d5", "e1e8")),
+                search.find(Square.C3, Square.D5, false, true));
+    }
+
+    @Test
+    void preExistingMaterialRegainIsNotNewCompensation() throws Exception {
+        // The a-file is already open before the move, so Rxa7 is not new.
+        PlayedMove move = move("7k/p7/8/8/2Bq4/8/8/RK6 w - - 0 1", "b1c2");
+        RetainedOfferSearch search = new RetainedOfferSearch(
+                move.beforeFen().replace(" w ", " b "), move.afterFen());
+
+        assertTrue(search.find(Square.C4, Square.C4, true, true).isEmpty());
     }
 
     @Test

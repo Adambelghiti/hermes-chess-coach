@@ -144,9 +144,10 @@ cancellation, native cleanup, and unchanged ordinary metrics.
   deeper search. There is intentionally no unlimited widening/deepening.
 - The 0.02 disagreement tolerance, depth increment and existing expected-points
   sigmoid/0.95 winning threshold are heuristics, not Chess.com parity guarantees.
-- Verified compensation is still the conservative mate-in-one retained-offer
-  proof described in `brilliant-retained-offers.md`; longer tactics and plain
-  SEE candidates do not gain this re-search path.
+- Only conservative **mate-in-one** retained-offer proof, described in
+  `brilliant-retained-offers.md`, reaches this re-search path. Material-regain
+  evidence, longer tactics and plain SEE candidates keep the ordinary quality
+  gates and do not gain it.
 - Inconclusive output preserves ordinary classification; the public response
   does not expose full comparison diagnostics. More precise UI explanations
   would need a separately designed additive response field.

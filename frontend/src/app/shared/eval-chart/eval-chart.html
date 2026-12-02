@@ -1,8 +1,14 @@
 <div class="chart-container">
-  <!-- Ligne médiane (égalité) -->
-  <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+  <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Evaluation graph">
+    <defs>
+      <linearGradient id="evalFill" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#81b64c" stop-opacity="0.38" />
+        <stop offset="100%" stop-color="#81b64c" stop-opacity="0" />
+      </linearGradient>
+    </defs>
+
+    <path [attr.d]="areaPath()" class="eval-area" />
     <line x1="0" y1="50" x2="100" y2="50" class="midline" />
-    <!-- La courbe d'évaluation -->
     <path [attr.d]="svgPath()" class="eval-line" />
   </svg>
 </div>

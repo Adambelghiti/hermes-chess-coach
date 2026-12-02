@@ -1,1 +1,200 @@
-/* You can add global styles to this file, and also import other style files */
+:root {
+  --bg: #161512;
+  --surface: #262522;
+  --surface-2: #1e1d1a;
+  --surface-hover: #33322e;
+  --border: #3d3b36;
+  --text: #e8e6e3;
+  --text-muted: #a9a6a0;
+  --accent: #81b64c;
+  --accent-hover: #9ed05f;
+  --bronze: #cd7f32;
+  --danger: #e05252;
+  --warning: #e0a952;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, Roboto, Arial,
+    sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--accent);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  line-height: 1.2;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 2px;
+}
+
+.btn-primary,
+.btn-secondary,
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.6rem 1.1rem;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #16210c;
+
+  &:hover {
+    background: var(--accent-hover);
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+
+.btn-secondary {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--border);
+
+  &:hover {
+    background: var(--surface-hover);
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--accent);
+  padding: 0.35rem 0.6rem;
+  font-size: 0.82rem;
+
+  &:hover {
+    background: var(--surface-hover);
+  }
+}
+
+.spinner {
+  width: 42px;
+  height: 42px;
+  border: 4px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.mono {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.brilliant-note {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 0.85rem;
+  padding: 0.75rem 0.9rem;
+  border-left: 3px solid #26c2a3;
+  background: rgba(38, 194, 163, 0.12);
+  border-radius: 0 6px 6px 0;
+
+  strong {
+    color: #26c2a3;
+  }
+
+  .sacrifice {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+  }
+}
+
+/* Shared classification badge, used by the move list and move details. */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.14rem 0.45rem;
+  border-radius: 4px;
+  background: #3a3936;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+
+  &.large {
+    font-size: 0.85rem;
+    padding: 0.25rem 0.7rem;
+  }
+
+  &[data-class='BRILLIANT'] {
+    background: #26c2a3;
+  }
+  &[data-class='BEST'] {
+    background: #81b64c;
+  }
+  &[data-class='EXCELLENT'] {
+    background: #96bc4b;
+  }
+  &[data-class='GOOD'] {
+    background: #96af8b;
+  }
+  &[data-class='INACCURACY'] {
+    background: #f7c631;
+    color: #262421;
+  }
+  &[data-class='MISTAKE'] {
+    background: #ffa459;
+    color: #262421;
+  }
+  &[data-class='BLUNDER'] {
+    background: #fa412d;
+  }
+}

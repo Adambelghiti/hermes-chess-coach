@@ -1,17 +1,33 @@
+<a class="skip-link" href="#main-content">Skip to content</a>
+
 <div class="app-layout">
-  <header style="padding: 1rem; background: #222; display: flex; gap: 1rem; align-items: center;">
-    <a routerLink="/" style="color: white; text-decoration: none;">Dashboard</a>
-    <a routerLink="/import" style="color: #cd7f32; text-decoration: none; font-weight: bold;">Import Game</a>
-    <button type="button" (click)="logout()" style="margin-left: auto; cursor: pointer;">Log out</button>
+  <header class="app-header">
+    <a class="brand" routerLink="/">Hermes <span>Chess Coach</span></a>
+
+    <nav class="main-nav" aria-label="Main navigation">
+      <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
+        Dashboard
+      </a>
+      <a routerLink="/import" routerLinkActive="active">Import game</a>
+    </nav>
+
+    <button type="button" class="btn-secondary logout" (click)="logout()">Log out</button>
   </header>
 
   @if (session.engineConfigured() === false) {
-    <div class="engine-warning" role="alert" style="padding: 0.75rem 1rem; background: #7a1f1f; color: #fff;">
-      The chess engine is not configured. Set STOCKFISH_PATH to your Stockfish binary and restart the backend before starting an analysis.
+    <div class="engine-warning" role="alert">
+      <strong>The chess engine is not configured.</strong>
+      Set <code>STOCKFISH_PATH</code> to your Stockfish binary and restart the backend before
+      starting an analysis.
     </div>
   }
 
-  <main style="padding: 2rem;">
+  <main id="main-content" class="app-main">
     <router-outlet></router-outlet>
   </main>
+
+  <footer class="app-footer">
+    <span>Hermes Chess Coach</span>
+    <span>Chess.com-inspired analysis · not affiliated with Chess.com</span>
+  </footer>
 </div>
