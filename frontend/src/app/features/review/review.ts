@@ -2,12 +2,13 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { ReviewStore } from '../../state/review.store';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { BoardComponent } from '../../shared/board/board';
-import { JsonPipe } from '@angular/common';
+import { JsonPipe, DecimalPipe } from '@angular/common';
+import { EvalChartComponent } from '../../shared/eval-chart/eval-chart';
 
 @Component({
   selector: 'app-review',
   standalone: true,
-  imports: [BoardComponent, RouterLink], 
+  imports: [BoardComponent, RouterLink, DecimalPipe, JsonPipe,EvalChartComponent], 
   templateUrl: './review.html',
   styleUrl: './review.scss'
 })

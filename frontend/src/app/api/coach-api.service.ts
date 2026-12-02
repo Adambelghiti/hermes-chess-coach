@@ -1,7 +1,8 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { ReviewJobResponse, JobStatusResponse, ReviewResult } from './api.types';
+import { CoachStatus, ReviewJobResponse, JobStatusResponse, ReviewResult } from './api.types';
+import { SKIP_AUTH_REDIRECT } from '../core/auth.interceptor';
 
 @Injectable({ providedIn: 'root' })
 export class CoachApiService {
@@ -9,8 +10,14 @@ export class CoachApiService {
     private http= inject(HttpClient);
     private baseUrl= '/api';
 
-    checkStatus(): Observable<any>{
-        return this.http.get(`${this.baseUrl}/coach/status`);
+    /**
+     * The connect screen calls this with a candidate token, so a 401 must be
+     * reported to that screen instead of triggering a global redirect.
+     */
+    checkStatus(): Observable<CoachStatus>{
+        return this.http.get<CoachStatus>(`${this.baseUrl}/coach/status`, {
+            context: new HttpContext().set(SKIP_AUTH_REDIRECT, true),
+        });
     }
 
     startReviewJob(pgn: string, depth: number): Observable<ReviewJobResponse>{

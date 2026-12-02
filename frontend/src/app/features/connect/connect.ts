@@ -12,11 +12,11 @@ import { SessionStore } from '../../state/session.store';
 })
 export class ConnectComponent {
   private api= inject(CoachApiService);
-  private session= inject(SessionStore);
+  public session= inject(SessionStore);
   private router= inject(Router);
 
   tokenInput= signal('');
-  errorMsg= signal<String | null>(null);
+  errorMsg= signal<string | null>(null);
   isLoading= signal(false);
 
   onConnect(){
@@ -33,7 +33,12 @@ export class ConnectComponent {
     this.session.setToken(token);
 
     this.api.checkStatus().subscribe({
-      next: ()=>{
+      next: (status)=>{
+        this.session.setEngineConfigured(
+          typeof status.engine === 'string' ? status.engine === 'CONFIGURED' : null,
+        );
+        this.session.markConnected();
+        this.isLoading.set(false);
         this.router.navigate(['/']);
       },
       error: ()=>{

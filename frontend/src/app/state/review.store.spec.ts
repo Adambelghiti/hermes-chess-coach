@@ -12,6 +12,8 @@ describe('ReviewStore', () => {
   let store: ReviewStore;
   let http: HttpTestingController;
 
+  const accepted = { id: 'job-1', state: 'QUEUED' as const };
+
   beforeEach(() => {
     sessionStorage.clear();
     vi.useFakeTimers();
@@ -33,9 +35,13 @@ describe('ReviewStore', () => {
     sessionStorage.clear();
   });
 
+  function submit(id = 'job-1') {
+    store.startAnalysis('1. e4 *', 12).subscribe();
+    http.expectOne('/api/reviews/jobs').flush({ id, state: 'QUEUED' });
+  }
+
   it('shows the server message when a job fails, not an object', async () => {
-    store.startAnalysis('1. e4 *', 12);
-    http.expectOne('/api/reviews/jobs').flush({ id: 'job-1', state: 'QUEUED' });
+    submit();
 
     await vi.advanceTimersByTimeAsync(1);
     http.expectOne('/api/reviews/jobs/job-1').flush({
@@ -56,7 +62,7 @@ describe('ReviewStore', () => {
   });
 
   it('shows the server message when submission is rejected', () => {
-    store.startAnalysis('not a pgn', 12);
+    store.startAnalysis('not a pgn', 12).subscribe({ error: () => {} });
     http.expectOne('/api/reviews/jobs').flush(
       {
         status: 400,
@@ -67,14 +73,11 @@ describe('ReviewStore', () => {
     );
 
     expect(store.status()).toBe('failed');
-    expect(store.errorMsg()).toBe(
-      'PGN is malformed or contains illegal moves',
-    );
+    expect(store.errorMsg()).toBe('PGN is malformed or contains illegal moves');
   });
 
   it('loads the result when the job succeeds', async () => {
-    store.startAnalysis('1. e4 *', 12);
-    http.expectOne('/api/reviews/jobs').flush({ id: 'job-2', state: 'QUEUED' });
+    submit('job-2');
 
     await vi.advanceTimersByTimeAsync(1);
     http
@@ -84,7 +87,7 @@ describe('ReviewStore', () => {
     http.expectOne('/api/reviews/jobs/job-2/result').flush({
       moveCount: 1,
       positions: ['start'],
-      moves: [{ uci: 'e2e4' }],
+      moves: [],
       statistics: {},
     });
 
@@ -94,8 +97,7 @@ describe('ReviewStore', () => {
   });
 
   it('keeps polling while the job is queued or running', async () => {
-    store.startAnalysis('1. e4 *', 12);
-    http.expectOne('/api/reviews/jobs').flush({ id: 'job-3', state: 'QUEUED' });
+    submit('job-3');
 
     await vi.advanceTimersByTimeAsync(1);
     http
@@ -104,9 +106,133 @@ describe('ReviewStore', () => {
     expect(store.status()).toBe('running');
 
     await vi.advanceTimersByTimeAsync(1500);
+    http.expectOne('/api/reviews/jobs/job-3').flush({
+      id: 'job-3',
+      state: 'FAILED',
+      error: { status: 503, code: 'ENGINE_UNAVAILABLE', message: 'down' },
+    });
+  });
+
+  it('resumes a job that is already being polled without duplicating requests', async () => {
+    submit('job-4');
+
+    await vi.advanceTimersByTimeAsync(1);
     http
-      .expectOne('/api/reviews/jobs/job-3')
-      .flush({ id: 'job-3', state: 'RUNNING' });
+      .expectOne('/api/reviews/jobs/job-4')
+      .flush({ id: 'job-4', state: 'RUNNING' });
+
+    store.resumeAnalysis('job-4');
+
+    await vi.advanceTimersByTimeAsync(1500);
+    // expectOne fails if resume started a second polling stream.
+    http.expectOne('/api/reviews/jobs/job-4').flush({
+      id: 'job-4',
+      state: 'FAILED',
+      error: { status: 503, code: 'ENGINE_UNAVAILABLE', message: 'down' },
+    });
+  });
+
+  it('resumes an unknown job id, e.g. after a page refresh', async () => {
+    store.resumeAnalysis('job-5');
+
+    expect(store.jobId()).toBe('job-5');
+    await vi.advanceTimersByTimeAsync(1);
+    http
+      .expectOne('/api/reviews/jobs/job-5')
+      .flush({ id: 'job-5', state: 'RUNNING' });
+
     expect(store.status()).toBe('running');
+  });
+
+  it('reports a missing job after a refresh', async () => {
+    store.resumeAnalysis('gone');
+
+    await vi.advanceTimersByTimeAsync(1);
+    http.expectOne('/api/reviews/jobs/gone').flush(
+      {
+        status: 404,
+        code: 'JOB_NOT_FOUND',
+        message: 'Review job was not found',
+      },
+      { status: 404, statusText: 'Not Found' },
+    );
+
+    expect(store.status()).toBe('failed');
+    expect(store.errorMsg()).toBe('Review job was not found');
+  });
+
+  it('cancels an active job and stops polling', async () => {
+    submit('job-6');
+
+    await vi.advanceTimersByTimeAsync(1);
+    http
+      .expectOne('/api/reviews/jobs/job-6')
+      .flush({ id: 'job-6', state: 'RUNNING' });
+
+    store.cancelAnalysis();
+
+    http
+      .expectOne({ method: 'DELETE', url: '/api/reviews/jobs/job-6' })
+      .flush({ id: 'job-6', state: 'CANCELLED' });
+
+    expect(store.status()).toBe('cancelled');
+    expect(store.errorMsg()).toBe('The analysis was cancelled.');
+
+    await vi.advanceTimersByTimeAsync(5000);
+    // No further status requests are allowed; http.verify() would catch one.
+  });
+
+  it('does not delete a completed job', async () => {
+    submit('job-7');
+
+    await vi.advanceTimersByTimeAsync(1);
+    http
+      .expectOne('/api/reviews/jobs/job-7')
+      .flush({ id: 'job-7', state: 'SUCCEEDED' });
+    http.expectOne('/api/reviews/jobs/job-7/result').flush({
+      moveCount: 3,
+      positions: ['a', 'b'],
+      moves: [],
+      statistics: {},
+    });
+
+    store.cancelAnalysis();
+
+    http.expectNone('/api/reviews/jobs/job-7');
+    expect(store.status()).toBe('completed');
+    expect(store.result()?.moveCount).toBe(3);
+  });
+
+  it('stops the previous polling stream when a new analysis starts', async () => {
+    submit('old-job');
+
+    await vi.advanceTimersByTimeAsync(1);
+    http
+      .expectOne('/api/reviews/jobs/old-job')
+      .flush({ id: 'old-job', state: 'RUNNING' });
+
+    store.startAnalysis('1. d4 *', 10).subscribe();
+    http.expectOne('/api/reviews/jobs').flush({ id: 'new-job', state: 'QUEUED' });
+
+    await vi.advanceTimersByTimeAsync(1500);
+    // expectOne fails if the old stream is still polling.
+    http.expectOne('/api/reviews/jobs/new-job').flush({
+      id: 'new-job',
+      state: 'FAILED',
+      error: { status: 503, code: 'ENGINE_UNAVAILABLE', message: 'down' },
+    });
+  });
+
+  it('clears the previous job when a new analysis is submitted', () => {
+    store.startAnalysis('1. e4 *', 12).subscribe();
+    http.expectOne('/api/reviews/jobs').flush(accepted);
+
+    expect(store.jobId()).toBe('job-1');
+
+    store.startAnalysis('1. d4 *', 12).subscribe();
+    http.expectOne('/api/reviews/jobs').flush({ id: 'job-2', state: 'QUEUED' });
+
+    expect(store.jobId()).toBe('job-2');
+    expect(store.result()).toBeNull();
   });
 });
