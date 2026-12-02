@@ -1,17 +1,17 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
-import { EvalChart } from './eval-chart';
+import { EvalChartComponent } from './eval-chart';
 
 describe('EvalChart', () => {
-  let component: EvalChart;
-  let fixture: ComponentFixture<EvalChart>;
+  let component: EvalChartComponent;
+  let fixture: ComponentFixture<EvalChartComponent>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [EvalChart],
+      imports: [EvalChartComponent],
     }).compileComponents();
 
-    fixture = TestBed.createComponent(EvalChart);
+    fixture = TestBed.createComponent(EvalChartComponent);
     component = fixture.componentInstance;
     await fixture.whenStable();
   });

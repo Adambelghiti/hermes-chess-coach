@@ -1,1 +1,36 @@
-/* You can add global styles to this file, and also import other style files */
+/* frontend/src/styles.scss */
+:root {
+  /* Couleurs de fond */
+  --bg-main: #121212;
+  --bg-surface: #1e1e1e;
+  --bg-surface-hover: #2a2a2a;
+  
+  /* Couleurs de texte */
+  --text-primary: #e0e0e0;
+  --text-secondary: #a0a0a0;
+  --text-accent: #cd7f32; /* Bronze */
+  
+  /* Couleurs des échecs */
+  --board-light: #EBECD0;
+  --board-dark: #739552;
+  
+  /* Couleurs de classification */
+  --color-best: #4CAF50;
+  --color-excellent: #8BC34A;
+  --color-good: #607D8B;
+  --color-inaccuracy: #FFC107;
+  --color-mistake: #FF9800;
+  --color-blunder: #F44336;
+  --color-brilliant: #00BCD4;
+}
+
+body {
+  margin: 0;
+  font-family: 'Inter', system-ui, sans-serif;
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+}
+
+/* Reset basique */
+* { box-sizing: border-box; }
+button, input { font-family: inherit; }

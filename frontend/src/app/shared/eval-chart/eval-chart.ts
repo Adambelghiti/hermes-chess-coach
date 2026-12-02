@@ -40,9 +40,9 @@ export class EvalChartComponent {
     const step= width / (data.length -1);
 
     return data.map((val,i) => {
-      const x= i*step;
+      const x= i * step;
 
-      const y= height - val;
+      const y= 100 - val;
       return `${ i === 0 ? 'M': 'L'} ${x} ${y}`;
     }).join(' ');
   });
