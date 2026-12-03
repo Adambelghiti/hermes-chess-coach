@@ -6,7 +6,10 @@ services:
       HERMES_AUTH_TOKENS: ${HERMES_AUTH_TOKENS:?Set configured identity token hashes}
       HERMES_CORS_ORIGINS: ${HERMES_CORS_ORIGINS:-}
     ports:
-      - "127.0.0.1:8080:8080"
+      # Loopback only. Leave BACKEND_PORT empty so Docker assigns a free host
+      # port; this prevents collisions with other Docker projects. Set
+      # BACKEND_PORT=8080 only when a host reverse proxy needs a stable target.
+      - "127.0.0.1:${BACKEND_PORT:-}:8080"
     init: true
     read_only: true
     tmpfs:
@@ -17,6 +20,32 @@ services:
     cpus: 2.0
     pids_limit: 128
     stop_grace_period: 30s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  frontend:
+    build:
+      context: ./frontend
+    image: hermes-chess-coach-frontend:local
+    depends_on:
+      - backend
+    ports:
+      # Loopback only. Leave FRONTEND_PORT empty so Docker assigns a free host
+      # port; the dev script prints the actual URL. Set FRONTEND_PORT to pin it.
+      - "127.0.0.1:${FRONTEND_PORT:-}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+    stop_grace_period: 10s
     restart: unless-stopped
     logging:
       driver: json-file

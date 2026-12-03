@@ -1,8 +1,8 @@
 # Hermes Chess Coach
 
 Java 21 / Spring Boot backend for Chess.com imports, PGN/FEN replay, bounded
-Stockfish reviews, Chess.com-inspired move classifications and player statistics.
-Angular integration is planned; no frontend work is part of backend finalization.
+Stockfish reviews, Chess.com-inspired move classifications and player statistics,
+with an Angular frontend for imports, review and dashboards.
 
 ## Backend guides
 
@@ -31,10 +31,15 @@ IntelliJ IDEA, select the committed `Backend (dev)` run configuration, or add
 configuration, and set `STOCKFISH_PATH` so reviews can start the engine. Never
 activate the `dev` profile in a deployment; see the security and deployment guides.
 
-The Docker build uses digest-pinned Java 21 images, installs Linux Stockfish,
-and runs as a non-root user. `docker compose up --build -d` requires token hashes
-in the environment and binds only to loopback. Never expose Tomcat directly to
-the Internet; TLS and hosting timeout/connection controls remain required.
+The Docker build uses digest-pinned Java 21 and Node 22 images, installs Linux
+Stockfish, serves Angular through an unprivileged nginx container, and runs both
+services as non-root users. For a local stack with a freshly generated token,
+run `.\scripts\docker-dev.ps1` and open the URL it prints. Docker assigns free
+loopback ports, so the stack does not collide with other Docker projects on
+8080/8081. Paste the printed token into the frontend. The stack binds only to
+loopback. Never expose Tomcat directly to the Internet; TLS and hosting
+timeout/connection controls remain required. See
+[Docker and deployment](docs/backend-deployment.md#docker--compose-repository-root).
 
 This independent project is not affiliated with Chess.com. Brilliant labels are
 approximations, not reproductions of proprietary Chess.com classifications.

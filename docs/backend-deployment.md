@@ -65,22 +65,99 @@ fails, and CI fails when no engine is available.
 
 ## Docker / Compose (repository root)
 
-With `HERMES_AUTH_TOKENS` already set to identity hashes:
+The repository already contains the hardened backend image (`Dockerfile`) and
+`compose.yaml`. The frontend has its own multi-stage image in
+`frontend/Dockerfile`; nginx serves the Angular build and proxies `/api/` to the
+Compose `backend` service. You do **not** need a second `backend/Dockerfile` or a
+duplicate `docker-compose.yml`.
+
+### Local stack with a generated token
+
+The backend stores only SHA-256 token hashes, so the raw bearer token is not in
+Compose or in the image. Generate a fresh token, start the stack, and print the
+token once:
+
+```powershell
+.\scripts\docker-dev.ps1
+```
+
+Open the printed URL, paste the printed token into the Connect screen, and use
+the app. Docker assigns a free loopback port to the frontend (and to the
+backend), so this stack cannot collide with another Docker project that already
+owns 8080/8081. The script reads the real mapping with
+`docker compose port frontend 8080` and prints it. Re-running the script
+generates a new token and restarts the stack. Stop it with:
+
+```powershell
+.\scripts\docker-dev.ps1 -Down
+```
+
+If PowerShell blocks the script, run it with
+`powershell -ExecutionPolicy Bypass -File .\scripts\docker-dev.ps1`.
+
+The script sets `HERMES_AUTH_TOKENS` in the current PowerShell session for
+Compose. It does not write the token or hash to `.env`, source files, or the
+backend logs. Both services bind only to `127.0.0.1`. Leave `FRONTEND_PORT` and
+`BACKEND_PORT` unset to let Docker pick free host ports. Pin them only when you
+need a stable address, for example `$env:FRONTEND_PORT = '8082'`.
+
+If you start Compose without the script, read the assigned URL with:
+
+```powershell
+docker compose port frontend 8080
+```
+
+### Manual token generation
+
+To use your own long-lived local token, generate it and its hash in PowerShell:
+
+```powershell
+$bytes = New-Object byte[] 32
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($bytes)
+$rng.Dispose()
+$token = [Convert]::ToBase64String($bytes).Replace('+', '-').Replace('/', '_').TrimEnd('=')
+$sha = [Security.Cryptography.SHA256]::Create()
+$hash = ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($token)) | ForEach-Object { $_.ToString('x2') }) -join ''
+$sha.Dispose()
+$env:HERMES_AUTH_TOKENS = "developer:USER:$hash"
+docker compose up --build -d
+```
+
+Keep `$token` in a password manager and paste it into the Connect screen. Never
+put the raw token in `compose.yaml`, `.env`, a Docker build argument, or source
+control. Use a secret manager for any shared or production deployment.
+
+### Backend-only checks
 
 ```powershell
 docker compose config --quiet
-docker compose up --build -d
-docker compose ps
-curl.exe --fail http://localhost:8080/actuator/health/readiness
+docker compose up --build -d backend
+docker compose exec backend curl --fail --silent http://127.0.0.1:8080/actuator/health/readiness
 python scripts/container-smoke.py
 docker compose down
 ```
+
+By default the backend is published only on a Docker-assigned loopback port.
+Probe it from inside the container (as above), or use
+`docker compose port backend 8080` to find the loopback mapping. Set
+`$env:BACKEND_PORT = '8080'` to pin it.
 
 The smoke script independently generates temporary credentials and starts/removes
 its own random-port, read-only container. It exercises real-engine sync/async
 review parity, ownership, authentication, readiness/liveness and the non-root UID.
 It is also run by CI. No PGN fixture or calibration directory is copied into the
 Docker context: `.dockerignore` is an allowlist of Maven files and backend sources.
+
+### Frontend image notes
+
+`frontend/Dockerfile` builds with Node 22 and serves with the unprivileged nginx
+image on port 8080. Compose publishes it on `127.0.0.1` using a Docker-assigned
+host port unless `FRONTEND_PORT` is set, and runs it read-only with a small
+`/tmp` tmpfs, no Linux capabilities, a PID cap and no-new-privileges. Nginx
+proxies only `/api/`; actuator and metrics are not published through the
+frontend. The proxy read timeout is 135 seconds so long-running reviews are not
+cut off at nginx's 60-second default.
 
 Multi-stage build uses digest-pinned Temurin JDK/JRE 21 Ubuntu Noble images;
 runtime installs the distribution's compatible Stockfish, not a Windows binary.
@@ -145,7 +222,9 @@ connection limits. A drip-fed body can otherwise occupy proxy resources
 indefinitely within the idle timeout. Do not silently claim protection from
 all slow clients. Validate these controls at the actual hosting boundary.
 
-Do not publish port 8080 beyond loopback. Apply firewall, log/disk quotas and
+Do not publish the backend beyond loopback. For a host reverse proxy, set
+`BACKEND_PORT=8080` (or update `deploy/nginx.conf`) because the default Compose
+mapping uses a Docker-assigned loopback port. Apply firewall, log/disk quotas and
 container CPU/memory/PID limits. Keep health and OPS metrics private. A readiness
 probe performs cached bounded UCI startup, not a full search; liveness is independent.
 Rotate/revoke credentials by updating hashes and restarting; no automatic token

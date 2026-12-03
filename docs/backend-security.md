@@ -71,9 +71,12 @@ physical OS process exit.
 
 `HERMES_CORS_ORIGINS` is a comma-separated list of exact frontend origins, for
 example `http://localhost:4200` during development or an HTTPS frontend origin
-in production. Default is empty (no cross-origin clients). Wildcards, URL paths,
-userinfo/query/fragment are rejected. CORS allows GET/POST/DELETE, Authorization
-and Content-Type, and exposes Location/Retry-After. Cookies/credentials mode is
+in production. Default is empty (no cross-origin clients). When the frontend is
+served by the Compose nginx container, `/api/` is proxied same-origin, so CORS can
+stay empty; set this only when the browser calls the backend on another origin.
+Wildcards, URL paths, userinfo/query/fragment are rejected. CORS allows
+GET/POST/DELETE, Authorization and Content-Type, and exposes
+Location/Retry-After. Cookies/credentials mode is
 disabled. CSRF is disabled only because authentication is exclusively an explicit
 Authorization bearer header, not automatically supplied browser credentials.
 
