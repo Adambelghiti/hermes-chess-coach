@@ -125,7 +125,10 @@
                   }}{{ move.move.color === 'WHITE' ? '.' : '…' }}
                   {{ move.move.san }}
                 </span>
-                @if (move.brilliantDetails?.sacrificeValue !== null) {
+                @if (
+                  move.brilliantDetails?.sacrificeValue !== null &&
+                  move.brilliantDetails?.sacrificeValue !== undefined
+                ) {
                   <span class="chip-value">
                     {{ move.brilliantDetails?.sacrificeValue }} cp
                   </span>
@@ -223,7 +226,10 @@
                 <div class="brilliant-note">
                   <strong>Brilliant move</strong>
                   <span>{{ selected.brilliantDetails?.reason || 'A sound sacrifice.' }}</span>
-                  @if (selected.brilliantDetails?.sacrificeValue !== null) {
+                  @if (
+                    selected.brilliantDetails?.sacrificeValue !== null &&
+                    selected.brilliantDetails?.sacrificeValue !== undefined
+                  ) {
                     <span class="sacrifice">Sacrifice: {{ selected.brilliantDetails?.sacrificeValue }} cp</span>
                   }
                 </div>

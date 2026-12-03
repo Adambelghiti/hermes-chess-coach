@@ -258,6 +258,35 @@ describe('Review', () => {
     expect(component.currentPly()).toBe(3);
   });
 
+  it('omits sacrifice values that the server did not provide', () => {
+    store.status.set('completed');
+    store.result.set({
+      ...result,
+      moves: result.moves.map((move) =>
+        move.move.ply === 3
+          ? {
+              ...move,
+              // Older/partial payloads can omit the optional value entirely.
+              brilliantDetails: {
+                brilliant: true,
+                reason: 'A sound piece sacrifice.',
+              } as never,
+            }
+          : move,
+      ),
+    });
+    fixture.detectChanges();
+
+    expect(fixture.debugElement.query(By.css('.chip-value'))).toBeNull();
+
+    component.jumpToMove(3);
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('A sound piece sacrifice.');
+    expect(text).not.toContain('Sacrifice:');
+  });
+
   it('filters the move list to Brilliant moves and restores it', () => {
     loadResult();
 

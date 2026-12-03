@@ -4,6 +4,7 @@ import {
   JobStatusResponse,
   ReviewError,
   ReviewJobResponse,
+  ReviewJobState,
   ReviewResult,
 } from '../api/api.types';
 import {
@@ -48,6 +49,8 @@ export class ReviewStore {
   private pollSubscription?: Subscription;
   private pollingJobId: string | null = null;
   private cancelPending = false;
+  /** A cancel was requested while the submission POST was still in flight. */
+  private cancelRequested = false;
 
   /**
    * Submits a job and starts polling. Returns the submission observable so the
@@ -55,6 +58,7 @@ export class ReviewStore {
    */
   startAnalysis(pgn: string, depth: number): Observable<ReviewJobResponse> {
     this.cancelPending = false;
+    this.cancelRequested = false;
     this.stopPolling();
     this.jobId.set(null);
     this.status.set('submitting');
@@ -67,9 +71,18 @@ export class ReviewStore {
         this.jobId.set(res.id);
         this.status.set('queued');
         this.recent.add({ id: res.id, pgn });
+
+        // The user pressed Cancel before the server returned the id.
+        if (this.cancelRequested) {
+          this.cancelRequested = false;
+          this.cancelAnalysis();
+          return;
+        }
+
         this.pollJobStatus(res.id);
       }),
       catchError((err) => {
+        this.cancelRequested = false;
         this.handleError(err);
         return throwError(() => err);
       }),
@@ -129,41 +142,62 @@ export class ReviewStore {
       .subscribe({
         next: (res) => {
           if (!res) return;
-
-          switch (res.state) {
-            case 'SUCCEEDED':
-              this.pollingJobId = null;
-              this.status.set('completed');
-              this.fetchResult(jobId);
-              break;
-            case 'TIMED_OUT':
-              this.pollingJobId = null;
-              this.status.set('timed_out');
-              this.errorMsg.set('The analysis timed out on the server.');
-              break;
-            case 'CANCELLED':
-              this.pollingJobId = null;
-              this.status.set('cancelled');
-              this.errorMsg.set('The analysis was cancelled.');
-              break;
-            case 'FAILED':
-              this.pollingJobId = null;
-              this.status.set('failed');
-              this.errorMsg.set(
-                this.explain(res.error, 'The analysis failed on the server.'),
-              );
-              break;
-            default:
-              this.status.set('running');
-          }
+          this.applyJobOutcome(jobId, res.state, res.error);
         },
       });
   }
 
+  /**
+   * Applies a terminal (or still-active) job snapshot. Cancellation can lose a
+   * race with completion, so the state returned by the server is authoritative.
+   */
+  private applyJobOutcome(
+    jobId: string,
+    state: ReviewJobState,
+    error?: ReviewError | null,
+  ) {
+    switch (state) {
+      case 'SUCCEEDED':
+        this.pollingJobId = null;
+        this.status.set('completed');
+        this.errorMsg.set(null);
+        this.fetchResult(jobId);
+        break;
+      case 'TIMED_OUT':
+        this.pollingJobId = null;
+        this.status.set('timed_out');
+        this.errorMsg.set(
+          this.explain(error, 'The analysis timed out on the server.'),
+        );
+        break;
+      case 'CANCELLED':
+        this.pollingJobId = null;
+        this.status.set('cancelled');
+        this.errorMsg.set('The analysis was cancelled.');
+        break;
+      case 'FAILED':
+        this.pollingJobId = null;
+        this.status.set('failed');
+        this.errorMsg.set(
+          this.explain(error, 'The analysis failed on the server.'),
+        );
+        break;
+      default:
+        this.status.set(state === 'QUEUED' ? 'queued' : 'running');
+    }
+  }
+
   private fetchResult(jobId: string) {
     this.api.getJobResult(jobId).subscribe({
-      next: (result) => this.result.set(result),
-      error: (err) => this.handleError(err),
+      next: (result) => {
+        // A newer analysis may have started while this request was in flight.
+        if (this.jobId() !== jobId || this.status() !== 'completed') return;
+        this.result.set(result);
+      },
+      error: (err) => {
+        if (this.jobId() !== jobId || this.status() !== 'completed') return;
+        this.handleError(err);
+      },
     });
   }
 
@@ -172,23 +206,27 @@ export class ReviewStore {
    * left untouched so its result is not lost.
    */
   cancelAnalysis() {
-    const id = this.jobId();
-    if (!id || this.cancelPending) return;
-
     const current = this.status();
     if (current !== 'submitting' && current !== 'queued' && current !== 'running') {
+      return;
+    }
+    if (this.cancelPending) return;
+
+    const id = this.jobId();
+    if (!id) {
+      // The submission POST is still in flight; cancel once its id arrives.
+      this.cancelRequested = true;
       return;
     }
 
     this.cancelPending = true;
     this.stopPolling();
     this.api.cancelJob(id).subscribe({
-      next: () => {
+      next: (job) => {
         this.cancelPending = false;
         // A new analysis may have replaced this job while the request was in flight.
         if (this.jobId() !== id) return;
-        this.status.set('cancelled');
-        this.errorMsg.set('The analysis was cancelled.');
+        this.applyJobOutcome(id, job.state, job.error);
       },
       error: (err) => {
         this.cancelPending = false;
@@ -255,6 +293,7 @@ export class ReviewStore {
     this.errorMsg.set(null);
     this.result.set(null);
     this.cancelPending = false;
+    this.cancelRequested = false;
     this.retrying.set(false);
     this.pollJobStatus(jobId);
   }

@@ -182,6 +182,85 @@ describe('ReviewStore', () => {
     // No further status requests are allowed; http.verify() would catch one.
   });
 
+  it('keeps the result when cancellation loses the race to completion', async () => {
+    submit('job-race');
+
+    await vi.advanceTimersByTimeAsync(1);
+    http
+      .expectOne('/api/reviews/jobs/job-race')
+      .flush({ id: 'job-race', state: 'RUNNING' });
+
+    store.cancelAnalysis();
+
+    // The backend returns the terminal state it actually reached. Losing the
+    // race to completion must keep the result instead of discarding it.
+    http
+      .expectOne({ method: 'DELETE', url: '/api/reviews/jobs/job-race' })
+      .flush({ id: 'job-race', state: 'SUCCEEDED' });
+
+    http.expectOne('/api/reviews/jobs/job-race/result').flush({
+      moveCount: 2,
+      positions: ['a', 'b'],
+      moves: [],
+      statistics: {},
+    });
+
+    expect(store.status()).toBe('completed');
+    expect(store.result()?.moveCount).toBe(2);
+    expect(store.errorMsg()).toBeNull();
+  });
+
+  it('cancels a job while its submission is still in flight', async () => {
+    store.startAnalysis('1. e4 *', 12).subscribe();
+
+    // No job id exists yet, but the user can still press Cancel.
+    store.cancelAnalysis();
+
+    http
+      .expectOne('/api/reviews/jobs')
+      .flush({ id: 'job-early', state: 'QUEUED' });
+
+    http
+      .expectOne({ method: 'DELETE', url: '/api/reviews/jobs/job-early' })
+      .flush({ id: 'job-early', state: 'CANCELLED' });
+
+    expect(store.status()).toBe('cancelled');
+    expect(store.errorMsg()).toBe('The analysis was cancelled.');
+  });
+
+  it('ignores a result that arrives after a newer analysis starts', async () => {
+    submit('old-job');
+
+    await vi.advanceTimersByTimeAsync(1);
+    http
+      .expectOne('/api/reviews/jobs/old-job')
+      .flush({ id: 'old-job', state: 'SUCCEEDED' });
+
+    const staleResult = http.expectOne('/api/reviews/jobs/old-job/result');
+
+    store.startAnalysis('1. d4 *', 10).subscribe();
+    http
+      .expectOne('/api/reviews/jobs')
+      .flush({ id: 'new-job', state: 'QUEUED' });
+
+    staleResult.flush({
+      moveCount: 99,
+      positions: [],
+      moves: [],
+      statistics: {},
+    });
+
+    expect(store.jobId()).toBe('new-job');
+    expect(store.result()).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(1);
+    http.expectOne('/api/reviews/jobs/new-job').flush({
+      id: 'new-job',
+      state: 'FAILED',
+      error: { status: 503, code: 'ENGINE_UNAVAILABLE', message: 'down' },
+    });
+  });
+
   it('does not delete a completed job', async () => {
     submit('job-7');
 

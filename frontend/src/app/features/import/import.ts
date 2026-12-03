@@ -83,6 +83,11 @@ export class ImportComponent implements OnInit {
     () => this.archives().find((archive) => archive.url === this.selectedArchiveUrl()) ?? null,
   );
 
+  /** Request generations make late responses from an older search harmless. */
+  private playerRequest = 0;
+  private archivesRequest = 0;
+  private gamesRequest = 0;
+
   ngOnInit() {
     if (this.route.snapshot.queryParamMap.get('tab') === 'player') {
       this.activeTab.set('player');
@@ -94,8 +99,16 @@ export class ImportComponent implements OnInit {
   }
 
   searchPlayer() {
+    // Invalidate any lookup that is still in flight, even for invalid input.
+    const request = ++this.playerRequest;
+    this.archivesRequest++;
+    this.gamesRequest++;
+
     const username = this.playerSearch().trim();
     if (!/^[A-Za-z0-9_-]{1,25}$/.test(username)) {
+      // The previous lookup is now superseded; do not leave its spinner on.
+      this.playerLoading.set(false);
+      this.gamesLoading.set(false);
       this.playerStatus.set({
         type: 'error',
         message: 'Enter a Chess.com username (1–25 letters, numbers, _ or -).',
@@ -104,6 +117,7 @@ export class ImportComponent implements OnInit {
     }
 
     this.playerLoading.set(true);
+    this.gamesLoading.set(false);
     this.playerStatus.set(null);
     this.player.set(null);
     this.archives.set([]);
@@ -112,10 +126,12 @@ export class ImportComponent implements OnInit {
 
     this.api.getPlayer(username).subscribe({
       next: (profile) => {
+        if (request !== this.playerRequest) return;
         this.player.set(profile);
-        this.loadArchives(username);
+        this.loadArchives(username, request);
       },
       error: (err) => {
+        if (request !== this.playerRequest) return;
         this.playerLoading.set(false);
         this.playerStatus.set({
           type: 'error',
@@ -150,9 +166,18 @@ export class ImportComponent implements OnInit {
     return timeClass.charAt(0).toUpperCase() + timeClass.slice(1);
   }
 
-  private loadArchives(username: string) {
+  private loadArchives(username: string, playerRequest: number) {
+    const request = ++this.archivesRequest;
+
     this.api.getPlayerArchives(username).subscribe({
       next: (response) => {
+        if (
+          request !== this.archivesRequest ||
+          playerRequest !== this.playerRequest
+        ) {
+          return;
+        }
+
         const archives = (response.archives ?? [])
           .map(parseArchive)
           .filter((archive): archive is ArchiveOption => archive !== null)
@@ -160,6 +185,7 @@ export class ImportComponent implements OnInit {
 
         this.archives.set(archives);
         this.playerLoading.set(false);
+        this.gamesLoading.set(false);
 
         if (archives.length === 0) {
           this.playerStatus.set({
@@ -172,7 +198,15 @@ export class ImportComponent implements OnInit {
         this.selectArchive(archives[0]);
       },
       error: (err) => {
+        if (
+          request !== this.archivesRequest ||
+          playerRequest !== this.playerRequest
+        ) {
+          return;
+        }
+
         this.playerLoading.set(false);
+        this.gamesLoading.set(false);
         this.playerStatus.set({
           type: 'error',
           message: this.describe(err, 'Could not load this player’s archives.'),
@@ -182,6 +216,8 @@ export class ImportComponent implements OnInit {
   }
 
   private selectArchive(archive: ArchiveOption) {
+    const request = ++this.gamesRequest;
+
     this.selectedArchiveUrl.set(archive.url);
     this.gamesLoading.set(true);
     this.playerStatus.set(null);
@@ -191,6 +227,8 @@ export class ImportComponent implements OnInit {
 
     this.api.getPlayerGames(username, archive.year, archive.month).subscribe({
       next: (response) => {
+        if (request !== this.gamesRequest) return;
+
         const games = response.games ?? [];
         this.games.set(games);
         this.gamesLoading.set(false);
@@ -203,6 +241,8 @@ export class ImportComponent implements OnInit {
         }
       },
       error: (err) => {
+        if (request !== this.gamesRequest) return;
+
         this.gamesLoading.set(false);
         this.playerStatus.set({
           type: 'error',

@@ -40,8 +40,15 @@ export class CoachApiService {
     return this.http.get<ReviewResult>(`${this.baseUrl}/reviews/jobs/${jobId}/result`);
   }
 
-  cancelJob(jobId: string): Observable<void> {
-    return this.http.delete<void>(`${this.baseUrl}/reviews/jobs/${jobId}`);
+  /**
+   * Returns the terminal snapshot the server actually reached. Cancellation is
+   * idempotent, so a job that finished first comes back as SUCCEEDED with its
+   * result still available.
+   */
+  cancelJob(jobId: string): Observable<ReviewJobResponse> {
+    return this.http.delete<ReviewJobResponse>(
+      `${this.baseUrl}/reviews/jobs/${jobId}`,
+    );
   }
 
   getPlayer(username: string): Observable<PlayerProfile> {

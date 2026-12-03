@@ -2,7 +2,7 @@
 
 Java 21 / Spring Boot 4.1.2; JSON over HTTP. All `/api/**` endpoints require
 `Authorization: Bearer <token>`. See [security](backend-security.md) for provisioning,
-ownership, CORS and quotas. No Angular implementation is included.
+ownership, CORS and quotas. The Angular client in `frontend/` consumes this contract.
 
 ## Architecture
 
@@ -24,7 +24,7 @@ separate from ordinary independent evaluations. Statistics aggregate by side.
 | GET `/api/coach/status` | `{application,status,engine,version}`; `engine` is `CONFIGURED` only when the configured Stockfish binary resolves, **not** operational readiness |
 | GET `/api/players/{username}` | `{username,title,url}` (nullable Chess.com fields) |
 | GET `/api/players/{username}/archives` | `{archives: string[]}` |
-| GET `/api/players/{username}/games/{year}/{month}` | `{games: [{url,pgn,timeClass,white,black}]}`; side is `{username,rating,result}` |
+| GET `/api/players/{username}/games/{year}/{month}` | `{games: [{url,pgn,time_class,white,black}]}`; side is `{username,rating,result}` |
 | POST `/api/reviews/analyze` | 200 `GameAnalysisResponse` below; waits for complete review |
 | POST `/api/reviews/jobs` | 202 job snapshot plus `Location` header |
 | GET `/api/reviews/jobs/{id}` | 200 job snapshot; owner only |
