@@ -2,6 +2,8 @@ package com.hermeschesscoach.service;
 
 import com.hermeschesscoach.dto.*;
 import com.hermeschesscoach.model.MoveClassification;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -10,18 +12,38 @@ import java.util.List;
 @Service
 public class AdvancedMoveAnalysisService {
 
+    private static final int MAX_VERIFICATION_DEPTH = 20;
+
     private final StockfishService stockfishService;
     private final SacrificeDetectionService sacrificeService;
     private final BrilliantMoveService brilliantMoveService;
+    private final int verificationDepth;
 
+    /** Legacy/test constructor: no targeted verification beyond the requested depth. */
     public AdvancedMoveAnalysisService(
             StockfishService stockfishService,
             SacrificeDetectionService sacrificeService,
             BrilliantMoveService brilliantMoveService) {
 
+        this(stockfishService, sacrificeService, brilliantMoveService, 0);
+    }
+
+    @Autowired
+    public AdvancedMoveAnalysisService(
+            StockfishService stockfishService,
+            SacrificeDetectionService sacrificeService,
+            BrilliantMoveService brilliantMoveService,
+            @Value("${brilliant.verification-depth:18}") int verificationDepth) {
+
+        if (verificationDepth < 0 || verificationDepth > MAX_VERIFICATION_DEPTH) {
+            throw new IllegalArgumentException(
+                    "Brilliant verification depth must be between 0 and 20");
+        }
+
         this.stockfishService = stockfishService;
         this.sacrificeService = sacrificeService;
         this.brilliantMoveService = brilliantMoveService;
+        this.verificationDepth = verificationDepth;
     }
 
     public AnalyzedMoveResponse analyzeAdvancedMove(
@@ -52,20 +74,69 @@ public class AdvancedMoveAnalysisService {
         boolean verifiedTactics = candidates.stream()
                 .flatMap(candidate -> candidate.retainedOfferEvidence().stream())
                 .anyMatch(RetainedOfferEvidence::mating);
+
+        int targetedDepth = targetedDepth(depth);
+
+        if (targetedDepth > depth) {
+            BrilliantRootComparison.Result comparison =
+                    new BrilliantRootComparison(stockfishService)
+                            .compare(move, analysis, targetedDepth);
+
+            if (comparison.quality() != null) {
+                return evaluateBrilliantMove(
+                        move,
+                        analysis,
+                        candidates,
+                        comparison.quality(),
+                        comparison.alternatives());
+            }
+
+            // A verified mating offer must not be downgraded from a failed deeper
+            // frame. Material-regain candidates fall back to the requested depth.
+            if (verifiedTactics) {
+                return createResult(move, analysis, null);
+            }
+        }
+
         MoveAnalysisResponse quality = analysis;
         MultiPvResponse alternatives;
+
         if (verifiedTactics) {
-            BrilliantRootComparison.Result comparison = new BrilliantRootComparison(stockfishService)
-                    .compare(move, analysis, depth);
-            if (comparison.quality() == null) return createResult(move, analysis, null);
+            BrilliantRootComparison.Result comparison =
+                    new BrilliantRootComparison(stockfishService)
+                            .compare(move, analysis, depth);
+
+            if (comparison.quality() == null) {
+                return createResult(move, analysis, null);
+            }
+
             quality = comparison.quality();
             alternatives = comparison.alternatives();
         } else {
-            if (analysis.expectedPointsLoss() > 0.02 || analysis.afterExpectedPoints() < 0.45) {
+            if (analysis.expectedPointsLoss() > 0.02
+                    || analysis.afterExpectedPoints() < 0.45) {
                 return createResult(move, analysis, null);
             }
-            alternatives = stockfishService.evaluateMultiPv(move.beforeFen(), depth, 3);
+            alternatives = stockfishService.evaluateMultiPv(
+                    move.beforeFen(), depth, 3);
         }
+
+        return evaluateBrilliantMove(
+                move, analysis, candidates, quality, alternatives);
+    }
+
+    private int targetedDepth(int requestedDepth) {
+        return verificationDepth > requestedDepth
+                ? Math.min(MAX_VERIFICATION_DEPTH, verificationDepth)
+                : requestedDepth;
+    }
+
+    private AnalyzedMoveResponse evaluateBrilliantMove(
+            PlayedMove move,
+            MoveAnalysisResponse analysis,
+            List<SacrificeCandidate> candidates,
+            MoveAnalysisResponse quality,
+            MultiPvResponse alternatives) {
 
         // Common-root quality is evidence for Brilliant only; keep ordinary metrics unchanged.
         BrilliantMoveResponse brilliant =

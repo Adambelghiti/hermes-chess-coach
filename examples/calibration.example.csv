@@ -1,0 +1,19 @@
+# Calibration manifest template.
+#
+# Copy this file to examples/calibration/cases.csv (that directory is ignored by
+# git) and replace the example rows with your own labelled positions.
+#
+# Labels must come from a human reviewer. Do not scrape Chess.com or automate
+# its review; record only what you observed, together with the engine/profile
+# and rating that produced the label.
+#
+# Required columns: file, ply, label.
+# Optional columns: case_id, rating, engine, time_class, note.
+# file is resolved relative to this CSV's directory and must stay inside it.
+# Blank lines and lines beginning with # are ignored.
+case_id,file,ply,label,rating,engine,time_class,note
+example-1,game01.pgn,25,BRILLIANT,1721,Torch Human / Standard,rapid,"reviewed, manually"
+example-2,game02.pgn,42,NOT_BRILLIANT,,Stockfish 16.1 NNUE,blitz,
+
+# Legacy three-column rows are still accepted when there is no header row:
+# game01.pgn,25,BRILLIANT

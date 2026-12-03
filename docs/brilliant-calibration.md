@@ -18,12 +18,14 @@ label agreement.
    keep the stricter identical-acceptance gate. The retained proof is job-local,
    two-ply and capped at **512 work units**. Mere capturability, pre-existing
    compensation, an unsafe regain, or a check without mate is insufficient.
-2. Retained offers with verified **mate-in-one** evidence receive the bounded
-   common-root comparison described in
-   [brilliant-root-comparison.md](brilliant-root-comparison.md). Material-regain
-   evidence is weaker, so those candidates keep the ordinary independent quality
-   gates and MultiPV request. Plain SEE candidates do the same; they do not gain
-   a targeted re-search.
+2. **Piece-sacrifice candidates** (piece value at least 300) are re-verified at
+   a deeper targeted depth before any Brilliant decision, described in
+   [Targeted verification](#targeted-verification). Retained offers with verified
+   **mate-in-one** evidence then receive the bounded common-root comparison
+   described in [brilliant-root-comparison.md](brilliant-root-comparison.md).
+   Material-regain evidence is weaker, so those candidates keep the ordinary
+   independent quality gates and MultiPV request. Plain SEE candidates do the
+   same; they do not gain a retained-offer proof.
 3. `BrilliantMoveService` checks net material, finite/ranged quality, near-best
    play, position quality and completed legal alternatives. **Both paths now
    require a scored played root** and reject completed root evidence that says
@@ -123,6 +125,59 @@ never merged into these precision/recall counts. More externally confirmed,
 appropriately consented positive/negative cases across motifs and ratings are
 needed before claiming general precision or recall.
 
+### Depth sensitivity
+
+A Stockfish 19 sweep on the same three supplied labels (nothing else changed):
+
+| Depth | game01 / Rfe1 | game02 / Ke7 | game03 / Rg1 |
+| --- | --- | --- | --- |
+| 8 | GOOD (FN) | GOOD (FN) | GOOD (TN) |
+| 10 | BRILLIANT (TP) | EXCELLENT (FN) | GOOD (TN) |
+| 12 | BRILLIANT (TP) | EXCELLENT (FN) | GOOD (TN) |
+| 14 | BRILLIANT (TP) | EXCELLENT (FN) | GOOD (TN) |
+| 16 | BRILLIANT (TP) | GOOD (FN) | GOOD (TN) |
+| 18 | BRILLIANT (TP) | GOOD (FN) | GOOD (TN) |
+| 20 | BRILLIANT (TP) | GOOD (FN) | GOOD (TN) |
+
+Depth 8 is too shallow for Rfe1; 10 is the knee for this sample, and the current
+public default of **12** keeps a small safety margin. Depths 14–20 do not change
+any Brilliant decision here and cost progressively more time, so raising the
+global default is not justified by this evidence. `Ke7` remains a false negative
+at every depth because no piece offer is detected at all; that is a policy /
+evidence gap, not a search-depth gap. The full review default stays at 12, and
+callers can still request 8–16 explicitly.
+
+### Targeted verification
+
+Raising the global review depth costs time on every position and still does not
+resolve `Ke7`. The cheaper approximation is to spend extra search only where a
+Brilliant award is possible: **piece-sacrifice candidates**. After the ordinary
+review pass produces its analysis, `AdvancedMoveAnalysisService` re-runs the
+common-root comparison at `brilliant.verification-depth` for candidates whose
+`pieceValue` is at least 300. Non-sacrifice moves and sub-piece offers keep the
+requested depth and start no extra search.
+
+- Property: `brilliant.verification-depth`, environment override
+  `BRILLIANT_VERIFICATION_DEPTH`, default **18**.
+- Valid range: **0–20**. `0` disables targeted verification (equivalent to the
+  legacy 3-argument constructor used by older tests).
+- The targeted depth is `max(requestedDepth, verificationDepth)`, capped at the
+  Stockfish internal limit of 20. It never lowers the requested depth.
+- If the deeper frame is incomplete or invalid, material-regain candidates fall
+  back to the requested depth. A candidate with a verified mate-in-one fails
+  closed instead, so a failed deeper frame cannot promote a mating offer.
+- Targeted evidence feeds **only** the Brilliant decision. Independent
+  centipawn/expected-points loss, ordinary classification and statistics are
+  preserved.
+
+On the three supplied labels, global depth 12 plus verification depth 18 produced
+the same confusion counts as the global sweep: **TP=1, FP=0, TN=1, FN=1**;
+precision **100%**, recall **50%**, F1 **66.67%**. `Rfe1` is still Brilliant and
+`Rg1` is still a true negative. `Ke7` remains a false negative because no piece
+offer is detected, so targeted search is never triggered for it. The extra depth
+therefore improves the *evidence quality* for real sacrifice candidates without
+changing this sample's decisions or slowing non-sacrifice moves.
+
 ### Remaining false negative
 
 For game02/Ke7, candidate detection returns no piece offer at either depth.
@@ -132,6 +187,73 @@ No sound retained-offer proof exists in the current bounded search to justify
 replacing that evidence. This remains a mismatch with the supplied label; neither
 the label nor thresholds were altered to make the benchmark pass. Label
 provenance and broader tactical/rating models would be needed to resolve it.
+
+## Manifest and report harness
+
+`BrilliantCalibrationBenchmark` reads a local manifest, runs the real analysis
+pipeline, and writes precision/recall reports. It is read-only and opt-in; it
+never calls Chess.com, scrapes a review page, or writes to production data.
+
+Copy [`examples/calibration.example.csv`](../examples/calibration.example.csv)
+to `examples/calibration/cases.csv`. The `examples/calibration/` directory is
+gitignored, so real PGNs, notes, and manifest rows stay local. The committed
+file is only a schema template.
+
+### Manifest schema
+
+| Column | Required | Meaning |
+| --- | --- | --- |
+| `case_id` | No | Stable anonymous ID. Defaults to `<file>:<ply>`; must be unique. |
+| `file` | Yes | PGN path relative to the manifest directory. Absolute paths and `..` are rejected. |
+| `ply` | Yes | Positive ply index of the labelled move. |
+| `label` | Yes | `BRILLIANT` or `NOT_BRILLIANT`, exactly as supplied by the reviewer. |
+| `rating` | No | Reviewer/player rating, 100–3500. Used only for grouping. |
+| `engine` | No | Engine/profile that produced the label, for example `Torch Human / Standard`. Used only for grouping. |
+| `time_class` | No | Free-text time control, for example `rapid`. |
+| `note` | No | Free-text reviewer note. |
+
+The legacy three-column form (`file,ply,label`, with no header) is still
+accepted. Header names are case-insensitive, unknown or missing required columns
+fail the run, and quoted fields may contain commas or doubled quotes. Rows with
+the wrong number of fields, duplicate case IDs, invalid labels, non-positive
+plies, out-of-range ratings, or paths escaping the manifest directory are
+rejected instead of silently skipped.
+
+### Running it
+
+From `backend/`:
+
+```powershell
+.\mvnw.cmd "-Dtest=BrilliantCalibrationBenchmark" "-Dcalibration.depth=15" test
+```
+
+Optional properties:
+
+- `-Dcalibration.manifest=../examples/calibration/cases.csv`
+- `-Dcalibration.reportDir=target/calibration`
+- `-Dcalibration.depth=20`
+- `-Dcalibration.verificationDepth=18` (default 18; `0` disables targeted verification)
+
+The run writes two files under `target/calibration/` by default:
+
+- `report.md` — overall confusion counts and precision/recall/F1, plus the same
+  metrics grouped by rating band (`<1000`, `1000-1599`, `1600+`, `unknown`) and
+  by the supplied engine profile (`unspecified` when absent).
+- `observations.csv` — one row per case with the expected label, predicted
+  classification, TP/FP/TN/FN outcome, evidence, and timing.
+
+Metrics with no denominator are printed as **N/A**, never as a misleading 0% or
+100%. Grouped rows are descriptive slices of the same small sample, not separate
+held-out experiments. Do not merge constructed analytical controls with these
+user-supplied labels.
+
+### Interpretation and provenance
+
+The reports say what this classifier did on **user-supplied** labels; they do
+not revalidate those labels through Chess.com's private classifier. Results are
+not held-out or general accuracy. The current three-case sample still contains
+the unresolved `game02`/`Ke7` false negative described below; the harness
+preserves that mismatch rather than forcing the label to match.
 
 ## Coverage beyond the three labels
 
@@ -169,12 +291,15 @@ tactic is not sufficient by itself for this policy's Brilliant category.
 
 ## Work, compatibility and reproducibility
 
-The production fix adds **zero engine calls/nodes**: it inspects existing root
-scores. SEE, the 512-unit retained budget, up-to-two common-root requests, the
-five-root limit, depth cap 20, native process permits, queue/worker budgets,
-async jobs, cancellation checkpoints, cache keys/TTL/capacity and deadlines are
-unchanged. Strict played-root rejection may reduce recall for plain SEE offers
-outside the top three; this is an intentional precision/evidence constraint.
+The production fix adds **no engine calls for non-sacrifice moves**: it inspects
+existing root scores. Piece-sacrifice candidates (piece value at least 300) add
+one bounded common-root comparison at the configured verification depth, which is
+the deliberate cost of targeted verification. SEE, the 512-unit retained budget,
+up-to-two common-root requests, the five-root limit, depth cap 20, native process
+permits, queue/worker budgets, async jobs, cancellation checkpoints, cache
+keys/TTL/capacity and deadlines are unchanged. Strict played-root rejection may
+reduce recall for plain SEE offers outside the top three; this is an intentional
+precision/evidence constraint.
 
 Each manifest benchmark started **8 engine processes**: 4 for game01 (2 single-PV
 plus 2 common-root), 2 each for game02/game03. Whole case elapsed times were
@@ -198,17 +323,22 @@ Run from `backend/` in PowerShell:
 ```
 
 The manifest benchmark is read-only and opt-in; private inputs stay untracked.
-Final verification: **336 Maven tests, zero failures/errors/skips**, plus both
+Final verification: **358 Maven tests, zero failures/errors/skips**, plus both
 manifest depths (one benchmark test each) and the two live consistency/control
-benchmark tests passed. The full suite includes 22 new policy-control test
-executions and four metric tests; opt-in benchmark tests are reported separately.
+benchmark tests passed. The full suite includes the targeted-verification tests
+(material and mating candidates, incomplete-evidence fallback, and non-sacrifice
+moves), 22 policy-control test executions, and the manifest-parser,
+report-rendering and metric tests; opt-in benchmark tests are reported
+separately.
 Its success means the benchmark ran, not that every supplied label matched.
 The consistency benchmark checks work limits/cache replay and derives labels
 from gates without prescribing a live Brilliant result. Metric tests handle
 zero denominators as **N/A**, not a misleading 0%/100%, and precision does not
 depend on the presence of actual negatives. No API request/response fields,
 HTTP status contracts, or public depth limits (8–16) changed; depth 20 uses the
-existing internal service APIs.
+existing internal service APIs. Targeted verification is an internal property
+(`brilliant.verification-depth` / `BRILLIANT_VERIFICATION_DEPTH`) and does not
+alter the request or response schema.
 
 ## Still not solved
 

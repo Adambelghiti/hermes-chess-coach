@@ -231,7 +231,7 @@ class GameReviewHttpIntegrationTest extends com.hermeschesscoach.AuthenticatedBa
                 new SacrificeCandidate("e4", "PAWN", 300, 0, 300, 300, true)));
         when(engine.evaluateMultiPv(anyString(), anyInt(), eq(3))).thenThrow(new IOException(INTERNAL));
         expectError(review(PGN, 12), 503, "ENGINE_UNAVAILABLE", "Chess engine is unavailable");
-        verify(engine).evaluateMultiPv(anyString(), eq(12), eq(3));
+        verify(engine).evaluateMultiPv(anyString(), eq(18), eq(3));
     }
 
     @Test

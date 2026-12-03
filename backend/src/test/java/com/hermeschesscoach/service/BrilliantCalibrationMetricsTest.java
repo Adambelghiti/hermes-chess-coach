@@ -31,6 +31,20 @@ class BrilliantCalibrationMetricsTest {
     }
 
     @Test
+    void computesF1FromPrecisionAndRecall() {
+        assertEquals(2.0 / 3.0, new BrilliantCalibrationMetrics(1, 0, 1, 1).f1());
+        // F1 = 2TP / (2TP + FP + FN) = 4 / (4 + 2 + 3) = 4/9.
+        assertEquals(4.0 / 9.0, new BrilliantCalibrationMetrics(2, 2, 0, 3).f1());
+    }
+
+    @Test
+    void f1IsUnavailableWhenPrecisionOrRecallIsUnavailable() {
+        assertTrue(Double.isNaN(new BrilliantCalibrationMetrics(0, 0, 0, 0).f1()));
+        assertTrue(Double.isNaN(new BrilliantCalibrationMetrics(0, 0, 2, 0).f1()));
+        assertTrue(Double.isNaN(new BrilliantCalibrationMetrics(0, 1, 0, 0).f1()));
+    }
+
+    @Test
     void absentDenominatorsAreUnavailableRatherThanPerfectOrZeroAccuracy() {
         var empty = new BrilliantCalibrationMetrics(0, 0, 0, 0);
         assertTrue(Double.isNaN(empty.precision()));

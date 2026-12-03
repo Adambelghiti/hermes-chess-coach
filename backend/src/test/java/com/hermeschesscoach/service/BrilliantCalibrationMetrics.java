@@ -16,6 +16,16 @@ record BrilliantCalibrationMetrics(int truePositives, int falsePositives, int tr
     double falsePositiveRate() { return ratio(falsePositives, (long) falsePositives + trueNegatives); }
     double accuracy() { return ratio((long) truePositives + trueNegatives, total()); }
 
+    double f1() {
+        double precision = precision();
+        double recall = recall();
+        if (Double.isNaN(precision) || Double.isNaN(recall)) {
+            return Double.NaN;
+        }
+        long denominator = 2L * truePositives + falsePositives + falseNegatives;
+        return denominator == 0 ? Double.NaN : (2.0 * truePositives) / denominator;
+    }
+
     private double ratio(long numerator, long denominator) {
         return denominator == 0 ? Double.NaN : (double) numerator / denominator;
     }

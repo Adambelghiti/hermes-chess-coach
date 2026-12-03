@@ -6,10 +6,12 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BrilliantCalibrationBenchmark {
@@ -28,20 +30,30 @@ class BrilliantCalibrationBenchmark {
                 "Stockfish executable not found"
         );
 
-        Path directory = Path.of(
-                "../examples/calibration"
-        );
+        Path manifest = Path.of(System.getProperty(
+                "calibration.manifest",
+                "../examples/calibration/cases.csv"
+        ));
 
-        Path manifest = directory.resolve("cases.csv");
+        Path directory = manifest.toAbsolutePath().getParent();
 
         assertTrue(
                 Files.isRegularFile(manifest),
-                "Calibration manifest not found"
+                "Calibration manifest not found: " + manifest
         );
 
         int depth = Integer.getInteger(
                 "calibration.depth", 15
         );
+
+        int verificationDepth = Integer.getInteger(
+                "calibration.verificationDepth", 18
+        );
+
+        Path reportDirectory = Path.of(System.getProperty(
+                "calibration.reportDir",
+                "target/calibration"
+        ));
 
         AtomicInteger processes = new AtomicInteger();
         StockfishService stockfishService = new StockfishService(stockfishPath) {
@@ -76,7 +88,8 @@ class BrilliantCalibrationBenchmark {
                 new AdvancedMoveAnalysisService(
                         stockfishService,
                         sacrificeService,
-                        brilliantService
+                        brilliantService,
+                        verificationDepth
                 );
 
         GameAnalysisService gameAnalysisService =
@@ -95,167 +108,83 @@ class BrilliantCalibrationBenchmark {
                         advancedService
                 );
 
-        int truePositives = 0;
-        int falsePositives = 0;
-        int trueNegatives = 0;
-        int falseNegatives = 0;
+        List<CalibrationCase> cases =
+                CalibrationManifest.parse(Files.readAllLines(manifest));
 
-        List<String> cases =
-                Files.readAllLines(manifest);
+        assertFalse(cases.isEmpty(), "No calibration cases found");
 
-        for (String row : cases) {
+        List<CalibrationObservation> observations = new ArrayList<>();
 
-            if (row.isBlank()
-                    || row.startsWith("#")
-                    || row.startsWith("file,")) {
-                continue;
-            }
+        for (CalibrationCase calibrationCase : cases) {
 
-            String[] columns = row.split(",", -1);
+            Path pgnPath = directory.resolve(calibrationCase.fileName());
 
-            if (columns.length != 3) {
-                throw new IllegalArgumentException(
-                        "Invalid calibration row: " + row
-                );
-            }
-
-            String filename = columns[0].trim();
-            int ply = Integer.parseInt(columns[1].trim());
-
-            String label = columns[2].trim();
-
-            if (!label.equals("BRILLIANT")
-                    && !label.equals("NOT_BRILLIANT")) {
-
-                throw new IllegalArgumentException(
-                        "Invalid label: " + label
-                );
-            }
-
-            boolean expectedBrilliant =
-                    label.equals("BRILLIANT");
-
-            String pgn = Files.readString(
-                    directory.resolve(filename)
+            assertTrue(
+                    Files.isRegularFile(pgnPath),
+                    "Calibration PGN not found: " + pgnPath
             );
+
+            String pgn = Files.readString(pgnPath);
 
             int processesBefore = processes.get();
             long started = System.nanoTime();
+
             AnalyzedMoveResponse result =
                     calibrationService.analyzePosition(
-                            pgn, ply, depth
+                            pgn, calibrationCase.ply(), depth
                     );
 
-            boolean predictedBrilliant =
-                    result.analysis().classification()
-                            == MoveClassification.BRILLIANT;
+            long elapsedMillis =
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
 
-            if (expectedBrilliant && predictedBrilliant) {
-                truePositives++;
-            } else if (expectedBrilliant) {
-                falseNegatives++;
-            } else if (predictedBrilliant) {
-                falsePositives++;
-            } else {
-                trueNegatives++;
-            }
+            CalibrationObservation observation = new CalibrationObservation(
+                    calibrationCase,
+                    result.move().san(),
+                    result.move().uci(),
+                    result.analysis().classification(),
+                    result.analysis().expectedPointsLoss(),
+                    result.analysis().centipawnLoss() == null
+                            ? 0
+                            : result.analysis().centipawnLoss(),
+                    elapsedMillis
+            );
+
+            observations.add(observation);
 
             System.out.printf(
-                    "%s | Ply %d | %s | Expected: %s | Actual: %s%n",
-                    filename,
-                    ply,
-                    result.move().san(),
-                    label,
-                    result.analysis().classification()
+                    "%s | %s | Ply %d | %s | Expected: %s | Actual: %s | %s%n",
+                    calibrationCase.caseId(),
+                    calibrationCase.fileName(),
+                    calibrationCase.ply(),
+                    observation.san(),
+                    calibrationCase.label(),
+                    observation.classification(),
+                    observation.outcome()
             );
 
-            System.out.println(
-                    "Played move: " + result.move().uci()
-            );
-
-            System.out.println(
-                    "Best move: " + result.analysis().bestMove()
-            );
-
-            System.out.println(
-                    "Player rating: " + result.move().playerRating()
-            );
-
-            System.out.println(
-                    "Before evaluation: "
-                            + result.analysis().beforeEvaluation()
-            );
-
-            System.out.println(
-                    "After evaluation: "
-                            + result.analysis().afterEvaluation()
-            );
-
-            System.out.println(
-                    "Before mate: " + result.analysis().beforeMateIn()
-            );
-
-            System.out.println(
-                    "After mate: " + result.analysis().afterMateIn()
-            );
-
-            System.out.println(
-                    "Centipawn loss: " + result.analysis().centipawnLoss()
-            );
-
-            System.out.println(
-                    "Before expected points: "
-                            + result.analysis().beforeExpectedPoints()
-            );
-
-            System.out.println(
-                    "After expected points: "
-                            + result.analysis().afterExpectedPoints()
-            );
-
-            System.out.println(
-                    "Expected points loss: "
-                            + result.analysis().expectedPointsLoss()
-            );
-
-            System.out.println(
-                    "Sacrifice candidates: "
-                            + sacrificeService.detectSacrifices(result.move())
-            );
-
-            System.out.println(
-                    "Brilliant details: " + result.brilliantDetails()
-            );
-            System.out.printf("Engine processes for case: %d | elapsed ms: %d%n", processes.get() - processesBefore,
-                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
-
+            System.out.println("Best move: " + result.analysis().bestMove());
+            System.out.println("Player rating: " + result.move().playerRating());
+            System.out.println("Expected points loss: " + result.analysis().expectedPointsLoss());
+            System.out.println("Centipawn loss: " + result.analysis().centipawnLoss());
+            System.out.println("Sacrifice candidates: " + sacrificeService.detectSacrifices(result.move()));
+            System.out.println("Brilliant details: " + result.brilliantDetails());
+            System.out.printf("Engine processes for case: %d | elapsed ms: %d%n",
+                    processes.get() - processesBefore, elapsedMillis);
             System.out.println("----------------------------------------");
         }
 
-        int positives = truePositives + falseNegatives;
-        int negatives = trueNegatives + falsePositives;
+        String markdown = CalibrationReport.markdown(manifest, depth, observations);
+        String csv = CalibrationReport.csv(observations);
 
-        assertTrue(
-                positives + negatives > 0,
-                "No calibration cases found"
-        );
+        CalibrationReport.write(reportDirectory.resolve("report.md"), markdown);
+        CalibrationReport.write(reportDirectory.resolve("observations.csv"), csv);
 
         System.out.println("\n=== CALIBRATION RESULTS ===");
-
         System.out.println("Engine depth: " + depth);
-        System.out.println("True positives: " + truePositives);
-        System.out.println("False positives: " + falsePositives);
-        System.out.println("True negatives: " + trueNegatives);
-        System.out.println("False negatives: " + falseNegatives);
+        System.out.println("Targeted verification depth: " + verificationDepth);
         System.out.println("Engine processes total: " + processes.get());
-
-        var metrics = new BrilliantCalibrationMetrics(truePositives, falsePositives, trueNegatives, falseNegatives);
-        System.out.println("Samples: " + metrics.total() + " (" + positives + " positive, " + negatives + " negative)");
-        System.out.println("Recall: " + BrilliantCalibrationMetrics.percentage(metrics.recall()));
-        System.out.println("Precision on labeled sample: " + BrilliantCalibrationMetrics.percentage(metrics.precision()));
-        System.out.println("False-positive rate on labeled sample: " + BrilliantCalibrationMetrics.percentage(metrics.falsePositiveRate()));
-        System.out.println("Accuracy on labeled sample: " + BrilliantCalibrationMetrics.percentage(metrics.accuracy()));
-        System.out.println("Source: user-supplied manifest labels, not revalidated through Chess.com's private classifier.");
-        System.out.println("Small development sample, not held-out/general accuracy; excludes analytical policy controls.");
+        System.out.println("Report: " + reportDirectory.resolve("report.md").toAbsolutePath());
+        System.out.println("Per-case CSV: " + reportDirectory.resolve("observations.csv").toAbsolutePath());
+        System.out.print(markdown);
     }
 }
