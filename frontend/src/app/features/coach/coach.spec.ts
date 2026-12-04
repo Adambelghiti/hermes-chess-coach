@@ -11,7 +11,11 @@ import {
   CoachAccountsResponse,
   CoachInsights,
   CoachNarrative,
+  CoachPuzzle,
+  CoachPuzzleAttempt,
+  CoachPuzzlesResponse,
   CoachRefreshStatus,
+  CoachTrendPoint,
   PracticeGame,
 } from '../../api/api.types';
 
@@ -83,6 +87,68 @@ describe('Coach', () => {
     pieces: [{ key: 'QUEEN', label: 'Queen', count: 2 }],
     squares: [{ key: 'h5', label: 'h5', count: 2 }],
     patterns: [{ key: 'QUEEN_EARLY', label: 'Early queen move', count: 2 }],
+    trend: trendPoints(30),
+    baselineRadar: [
+      { key: 'TACTICS', label: 'Tactics', count: 4, value: 55 },
+      { key: 'OPENING', label: 'Opening', count: 3, value: 45 },
+    ],
+    trendDays: 30,
+  };
+
+  function trendPoints(days: number): CoachTrendPoint[] {
+    return Array.from({ length: days }, (_, index) => ({
+      date: `2025-12-${String(index + 1).padStart(2, '0')}`,
+      games: 1,
+      moves: 40,
+      mistakes: 2,
+      blunders: 1,
+      brilliantMoves: 0,
+      averageCentipawnLoss: 40 + index,
+      mistakesPer100Moves: 7.5,
+    }));
+  }
+
+  const puzzle: CoachPuzzle = {
+    id: 'puzzle-1',
+    gameUrl: 'https://www.chess.com/game/live/1',
+    account: 'alice',
+    color: 'WHITE',
+    opponent: 'bob',
+    opponentRating: 1500,
+    playedAt: '2026-01-01T10:00:00Z',
+    moveNumber: 11,
+    ply: 21,
+    fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+    playedSan: 'h4',
+    playedUci: 'h2h4',
+    classification: 'BLUNDER',
+    centipawnLoss: 320,
+    phase: 'MIDDLEGAME',
+    patterns: ['HANGING_PIECE'],
+    dueDate: null,
+    attempts: 0,
+    successes: 0,
+    intervalDays: 0,
+    due: true,
+  };
+
+  const puzzlesResponse: CoachPuzzlesResponse = {
+    puzzles: [puzzle],
+    due: 1,
+    total: 1,
+  };
+
+  const puzzleAttempt: CoachPuzzleAttempt = {
+    id: 'puzzle-1',
+    correct: false,
+    playedUci: 'h2h4',
+    bestMove: 'e2e4',
+    line: ['e2e4', 'e7e5', 'g1f3'],
+    lineSan: ['e4', 'e5', 'Nf3'],
+    centipawns: 25,
+    mateIn: null,
+    message: 'Not the best move. The engine preferred e2e4.',
+    puzzle: { ...puzzle, attempts: 1, successes: 0 },
   };
 
   const narrativeResponse: CoachNarrative = {
@@ -177,7 +243,9 @@ describe('Coach', () => {
   function flushInitialLoad(accounts = accountsResponse) {
     http.expectOne('/api/coach/accounts').flush(accounts);
     if (accounts.configured) {
-      http.expectOne('/api/coach/insights').flush(insightsResponse);
+      http
+        .expectOne((request) => request.url === '/api/coach/insights')
+        .flush(insightsResponse);
       flushNarrative();
     }
   }
@@ -228,7 +296,9 @@ describe('Coach', () => {
     http
       .expectOne('/api/coach/accounts')
       .flush({ ...accountsResponse, refresh: finishedStatus });
-    http.expectOne('/api/coach/insights').flush(insightsResponse);
+    http
+      .expectOne((request) => request.url === '/api/coach/insights')
+      .flush(insightsResponse);
     flushNarrative();
 
     expect(component.refreshing()).toBe(false);
@@ -263,6 +333,86 @@ describe('Coach', () => {
     expect(text).toContain('Brilliant moves');
     expect(text).toContain('Worst game by average CPL');
     expect(element.querySelector('app-radar-chart')).toBeTruthy();
+  });
+
+  it('shows trend charts and a baseline radar, and reloads when the window changes', async () => {
+    await createComponent();
+    flushInitialLoad();
+    fixture.detectChanges();
+
+    expect(component.trend().length).toBe(30);
+    expect(component.baselineRadar().length).toBe(2);
+    expect(component.baselineLabel()).toContain('30');
+
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelectorAll('app-trend-chart').length).toBe(2);
+    expect(element.textContent).toContain('Mistake trend');
+
+    component.setTrendDays(7);
+    http
+      .expectOne(
+        (request) =>
+          request.url === '/api/coach/insights' &&
+          request.params.get('trendDays') === '7',
+      )
+      .flush({ ...insightsResponse, trend: trendPoints(7), trendDays: 7 });
+    flushNarrative();
+
+    expect(component.trendDays()).toBe(7);
+    expect(component.trend().length).toBe(7);
+    expect(component.baselineLabel()).toContain('7');
+  });
+
+  it('loads due puzzles and submits an attempt from the board', async () => {
+    await createComponent();
+    flushInitialLoad();
+
+    component.setTab('puzzles');
+    http
+      .expectOne(
+        (request) =>
+          request.url === '/api/coach/puzzles' &&
+          request.params.get('dueOnly') === 'true',
+      )
+      .flush(puzzlesResponse);
+
+    expect(component.puzzles()?.due).toBe(1);
+
+    component.selectPuzzle(puzzle);
+    expect(component.activePuzzle()?.id).toBe('puzzle-1');
+    expect(component.puzzleAttempt()).toBeNull();
+
+    component.onPuzzleSquareClick('h2');
+    expect(component.puzzleSelected()).toBe('h2');
+    expect(component.puzzleTargets()).toContain('h4');
+
+    component.onPuzzleSquareClick('h4');
+    const request = http.expectOne({
+      method: 'POST',
+      url: '/api/coach/puzzles/puzzle-1/attempt',
+    });
+    expect(request.request.body).toEqual({ uci: 'h2h4' });
+    request.flush(puzzleAttempt);
+
+    expect(component.puzzleAttempt()?.correct).toBe(false);
+    expect(component.puzzleAttempt()?.lineSan).toEqual(['e4', 'e5', 'Nf3']);
+    expect(component.activePuzzle()?.attempts).toBe(1);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'Not the best move',
+    );
+
+    component.nextPuzzle();
+    http
+      .expectOne(
+        (request) =>
+          request.url === '/api/coach/puzzles' &&
+          request.params.get('dueOnly') === 'true',
+      )
+      .flush({ puzzles: [], due: 0, total: 1 });
+
+    expect(component.activePuzzle()).toBeNull();
+    expect(component.puzzleAttempt()).toBeNull();
   });
 
   it('requests the selected day and keeps the date in sync', async () => {

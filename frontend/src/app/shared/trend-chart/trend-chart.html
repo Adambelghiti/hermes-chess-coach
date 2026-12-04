@@ -1,0 +1,43 @@
+<figure class="trend" [attr.data-tone]="tone()">
+  <figcaption class="trend-head">
+    <span class="trend-label">{{ label() }}</span>
+    <span class="trend-last">
+      {{ last()?.value ?? '—' }}
+      <small>{{ unit() }}</small>
+    </span>
+  </figcaption>
+
+  <svg viewBox="0 0 600 170" role="img" [attr.aria-label]="ariaLabel()">
+    <title>{{ ariaLabel() }}</title>
+
+    <g class="grid">
+      @for (line of grid(); track $index) {
+        <line x1="18" [attr.y1]="line.y" x2="582" [attr.y2]="line.y" />
+        <text x="0" [attr.y]="line.y + 3">{{ line.label }}</text>
+      }
+    </g>
+
+    <g class="series">
+      @for (segment of series(); track $index) {
+        <polyline [attr.points]="segment.points" />
+      }
+    </g>
+
+    <g class="points">
+      @for (value of values(); track value.date) {
+        <circle
+          [attr.cx]="coordinateX(value.index)"
+          [attr.cy]="coordinateY(value.value)"
+          r="3.2"
+        >
+          <title>{{ value.date }}: {{ value.value }} {{ unit() }}</title>
+        </circle>
+      }
+    </g>
+  </svg>
+
+  <div class="trend-foot">
+    <span>{{ points()[0]?.date ?? '' }}</span>
+    <span>{{ last()?.date ?? '' }}</span>
+  </div>
+</figure>

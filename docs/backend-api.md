@@ -61,13 +61,14 @@ as reviews (`INVALID_REQUEST`, `PLAYER_NOT_FOUND`, `UPSTREAM_UNAVAILABLE`,
 
 Coach endpoints analyse only the accounts named by `COACH_ACCOUNTS` (at most
 two, from the environment), persist their flagged moves as JSON, and offer
-unrated practice games with live move feedback. A refresh imports the **previous
-day** in `COACH_TIME_ZONE`. Refresh is asynchronous: keep polling
+multi-day trends, personal puzzles and unrated practice games with live move
+feedback. A refresh imports the **previous day** in `COACH_TIME_ZONE` and can
+run on a schedule. Refresh is asynchronous: keep polling
 `GET /api/coach/refresh` while `state` is `RUNNING`, then reload accounts and
-insights. Practice moves are UCI, for example `{ "uci": "e2e4" }`. Coach
-errors use `INVALID_REQUEST` (400), `NOT_FOUND` (404), `COACH_NOT_READY` (409)
-and `COACH_UNAVAILABLE` (503). See [coach](coach.md) for configuration, limits
-and the persisted schema.
+insights. Practice and puzzle moves are UCI, for example `{ "uci": "e2e4" }`.
+Coach errors use `INVALID_REQUEST` (400), `NOT_FOUND` (404), `COACH_NOT_READY`
+(409) and `COACH_UNAVAILABLE` (503). See [coach](coach.md) for configuration,
+limits and the persisted schema.
 
 The insights response adds `date`, `daily` and `radar` to the existing hotspot
 buckets:
@@ -84,9 +85,19 @@ CoachInsightsResponse {
   },
   radar: [{key,label,count,value}],          // 7 axes, value is 0-100
   openings: CoachOpeningInsight[], moveNumbers: CoachCount[], phases: CoachPhaseInsight[],
-  pieces: CoachCount[], squares: CoachCount[], patterns: CoachCount[]
+  pieces: CoachCount[], squares: CoachCount[], patterns: CoachCount[],
+  trend: [{date,games,moves,mistakes,blunders,brilliantMoves,
+           averageCentipawnLoss,mistakesPer100Moves}],
+  baselineRadar: [{key,label,count,value}], // same window, excludes selected day
+  trendDays: integer                        // 7-90, default 30
 }
 ```
+
+`GET /api/coach/puzzles` accepts `dueOnly` (default `true`), `limit` (1-50),
+`minRating`, `maxRating` and `date`, and returns `{puzzles,due,total}`. The list
+never contains the solution. `POST /api/coach/puzzles/{id}/attempt` with
+`{ "uci": "e2e4" }` returns `{id,correct,playedUci,bestMove,line,lineSan,
+centipawns,mateIn,message,puzzle}` and reveals the engine line.
 
 `GET /api/coach/narrative` returns
 `{date,source,headline,narrative,drills,generatedAt}`. It always returns a

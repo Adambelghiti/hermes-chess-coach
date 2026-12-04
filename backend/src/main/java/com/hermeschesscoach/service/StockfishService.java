@@ -353,7 +353,6 @@ public class StockfishService implements CoachEngine {
     public MultiPvResponse evaluateMultiPv(
             String fen, int depth, int variations)
             throws IOException, InterruptedException {
-
         if (depth < 1 || depth > 20) {
             throw new IllegalArgumentException(
                     "Depth must be between 1 and 20"
@@ -369,6 +368,12 @@ public class StockfishService implements CoachEngine {
         return cached(new EvaluationKey(fen, depth, variations),
                 () -> checkedMultiPv(fen, depth, variations, List.of(),
                         runEngine(fen, depth, variations, this::readMultiPv)));
+    }
+
+    @Override
+    public MultiPvResponse analyzeLines(String fen, int depth, int variations)
+            throws IOException, InterruptedException {
+        return evaluateMultiPv(fen, depth, variations);
     }
 
     /** One common-root search; searchmoves is validated, canonicalized, and part of the cache key. */

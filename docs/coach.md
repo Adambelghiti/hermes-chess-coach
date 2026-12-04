@@ -3,6 +3,8 @@
 The coach analyses **only two configured Chess.com accounts**. On each refresh it
 imports the **previous day's games**, keeps the mistakes and blunders, and turns
 them into a daily report, a weakness radar and a short training plan. It also
+tracks 7/30-day trends, builds a personal puzzle trainer from your own mistakes,
+refreshes once a day on a schedule and can send a short summary notification. It
 provides unrated practice games against Stockfish with a live verdict on each
 move. Nothing in this feature is connected to a rated Chess.com game.
 
@@ -16,11 +18,20 @@ COACH_TIME_ZONE=Europe/Paris
 COACH_MAX_GAMES_PER_ACCOUNT=50
 COACH_ANALYSIS_DEPTH=12
 COACH_PRACTICE_ANALYSIS_DEPTH=12
+COACH_PUZZLE_ANALYSIS_DEPTH=12
 COACH_DATA_DIR=data/coach
 COACH_AI_ENABLED=false
 COACH_AI_URL=http://localhost:11434
 COACH_AI_MODEL=llama3.2
 COACH_AI_TIMEOUT_SECONDS=25
+COACH_SCHEDULE_ENABLED=true
+COACH_SCHEDULE_CRON="0 0 8 * * *"
+COACH_NOTIFY_DISCORD_WEBHOOK=
+COACH_NOTIFY_TELEGRAM_BOT_TOKEN=
+COACH_NOTIFY_TELEGRAM_CHAT_ID=
+COACH_NOTIFY_WEBHOOK_URL=
+COACH_NOTIFY_EMAIL_TO=
+COACH_NOTIFY_EMAIL_FROM=
 ```
 
 | Variable | Default | Purpose |
@@ -30,11 +41,20 @@ COACH_AI_TIMEOUT_SECONDS=25
 | `COACH_MAX_GAMES_PER_ACCOUNT` | `50` | Safety cap on games imported per account for one day, 1–50. |
 | `COACH_ANALYSIS_DEPTH` | `12` | Stockfish depth used for imported-game reviews, 1–20. This is separate from the review API's public depth. |
 | `COACH_PRACTICE_ANALYSIS_DEPTH` | `12` | Stockfish depth used to classify your practice moves, 1–20. |
-| `COACH_DATA_DIR` | `data/coach` | Directory for the persisted JSON dataset. |
+| `COACH_PUZZLE_ANALYSIS_DEPTH` | `12` | Stockfish depth used when you attempt a personal puzzle, 1–20. |
+| `COACH_DATA_DIR` | `data/coach` | Directory for the persisted JSON dataset and puzzle progress. |
 | `COACH_AI_ENABLED` | `false` | Enables the optional local Ollama call. The rule-based plan is always available. |
 | `COACH_AI_URL` | `http://localhost:11434` | Ollama base URL. From Compose, use `http://host.docker.internal:11434`. |
 | `COACH_AI_MODEL` | `llama3.2` | Ollama model name. |
 | `COACH_AI_TIMEOUT_SECONDS` | `25` | Request timeout, 1–120 seconds. |
+| `COACH_SCHEDULE_ENABLED` | `true` | Enables the daily background refresh. Manual refreshes still work when disabled. |
+| `COACH_SCHEDULE_CRON` | `0 0 8 * * *` | Spring cron for the daily refresh, evaluated in `COACH_TIME_ZONE`. |
+| `COACH_NOTIFY_DISCORD_WEBHOOK` | empty | Discord webhook URL for the post-refresh summary. |
+| `COACH_NOTIFY_TELEGRAM_BOT_TOKEN` | empty | Telegram bot token; requires `COACH_NOTIFY_TELEGRAM_CHAT_ID`. |
+| `COACH_NOTIFY_TELEGRAM_CHAT_ID` | empty | Telegram chat or channel id. |
+| `COACH_NOTIFY_WEBHOOK_URL` | empty | Generic webhook receiving `{"text": "..."}`. |
+| `COACH_NOTIFY_EMAIL_TO` | empty | Recipient for the email summary; requires `COACH_NOTIFY_EMAIL_FROM`. |
+| `COACH_NOTIFY_EMAIL_FROM` | empty | Sender address for the email summary. |
 
 Usernames are lowercased and de-duplicated. Because accounts come only from the
 environment, the browser cannot point the coach at another player's history.
@@ -103,13 +123,40 @@ The persisted record stores:
   heuristic patterns. FENs are retained so patterns can be recomputed when a
   rating filter is applied.
 
+## Scheduled refresh and notifications
+
+`CoachScheduler` runs the same refresh as the **Refresh games** button once a
+day. The cron is environment-only (`COACH_SCHEDULE_CRON`) and is evaluated in
+`COACH_TIME_ZONE`, so the browser cannot change when it runs. Set
+`COACH_SCHEDULE_ENABLED=false` to turn it off while keeping manual refreshes.
+
+After a refresh succeeds, the backend publishes a `CoachRefreshCompletedEvent`.
+`CoachNotificationService` builds a short plain-text summary and sends it to
+every configured channel:
+
+- Discord webhook.
+- Telegram bot (`COACH_NOTIFY_TELEGRAM_BOT_TOKEN` and
+  `COACH_NOTIFY_TELEGRAM_CHAT_ID`).
+- Generic JSON webhook (`{"text": "..."}`).
+- Email through Spring Mail (`COACH_NOTIFY_EMAIL_TO` and
+  `COACH_NOTIFY_EMAIL_FROM`, plus the standard `SPRING_MAIL_HOST`,
+  `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME` and `SPRING_MAIL_PASSWORD`).
+
+The summary contains the date, games, mistakes, blunders, brilliants, average
+CPL, worst game and top weakness. Notifications are best-effort: a broken
+channel is logged and the remaining channels still receive the message. A
+notification failure never marks the refresh as failed. Webhook URLs are
+environment-only, must use `http`/`https`, must contain a host and must not embed
+credentials.
+
 ## Daily report
 
-`GET /api/coach/insights?minRating=&maxRating=&date=` returns the report for one
-day. `date` is an ISO date (`YYYY-MM-DD`); when omitted it defaults to yesterday
-in `COACH_TIME_ZONE`. Both rating parameters are optional and filter games by
-**opponent** rating; games without an opponent rating are excluded when a filter
-is active.
+`GET /api/coach/insights?minRating=&maxRating=&date=&trendDays=` returns the
+report for one day. `date` is an ISO date (`YYYY-MM-DD`); when omitted it
+defaults to yesterday in `COACH_TIME_ZONE`. Both rating parameters are optional
+and filter games by **opponent** rating; games without an opponent rating are
+excluded when a filter is active. `trendDays` is the trend window, 7–90 and
+defaults to `30`.
 
 The daily object includes:
 
@@ -159,6 +206,41 @@ the Coach page. A larger spoke means a bigger share of that day's mistakes, so
 use it as a training pointer, not as an absolute strength rating. A quiet day
 with one mistake can produce a spiky chart; collect several days before drawing
 strong conclusions.
+
+## Multi-day trends and baseline
+
+The insights response also contains:
+
+- `trendDays` — the requested window (7 by default in the UI, 30 on first load).
+- `trend` — one entry per calendar day, including days without games, so the
+  chart shows real gaps. Each entry carries games, moves, mistakes, blunders,
+  brilliant moves, average CPL and mistakes per 100 moves.
+- `baselineRadar` — the seven radar axes aggregated over the whole window,
+  excluding the selected day. The UI draws it as a dashed polygon behind today's
+  radar, so the selected day can be compared with your recent normal.
+
+The UI offers a **7 days / 30 days** toggle and two SVG line charts: average CPL
+and mistakes per 100 moves. All three views respect the opponent-rating filter
+and the selected date. Days after the selected date are never included, which
+keeps a historical view honest.
+
+## Personal puzzle trainer
+
+`GET /api/coach/puzzles?dueOnly=true&limit=&minRating=&maxRating=&date=`
+returns puzzles built from your own `MISTAKE` and `BLUNDER` moves. The position
+shown is the FEN **before** the mistake, so the task is to find the move you
+should have played. The list endpoint never calls Stockfish and never returns an
+answer, which keeps the tab fast and avoids leaking the solution.
+
+`POST /api/coach/puzzles/{id}/attempt` with `{"uci":"e2e4"}` validates the move,
+asks the engine for its preferred line, and returns correctness plus the engine
+line in UCI and SAN. The engine is consulted only on attempt.
+
+Progress is stored in `<COACH_DATA_DIR>/puzzles.json`, keyed by a hash of the
+game URL, ply, played UCI and before-FEN. Correct answers advance a
+spaced-repetition schedule of 1, 3, 7, 14, 30 and 60 days. A wrong answer resets
+the streak and schedules the puzzle for tomorrow. The UI shows due and total
+counts, attempt/success history, the board, and the revealed engine line.
 
 ## Conversational coach
 
@@ -213,12 +295,16 @@ lost on restart. The JSON dataset is not written during practice.
 
 ## Frontend
 
-The `/coach` route has two tabs:
+The `/coach` route has three tabs:
 
 - **Insights** — account summaries, refresh progress, a date picker (defaults to
-  yesterday), opponent-rating filter, daily metric cards, the weakness radar,
-  the conversational coach with drills, opening/phase/piece/pattern bars and a
+  yesterday), opponent-rating filter, daily metric cards, the weakness radar with
+  its baseline overlay, 7/30-day CPL and mistakes-per-100-moves trends, the
+  conversational coach with drills, opening/phase/piece/pattern bars and a
   64-square destination heatmap.
+- **Puzzles** — a due-puzzle queue, a clickable board for the position before
+  each mistake, attempt/success history, and the revealed engine line after an
+  attempt.
 - **Practice** — rating and colour selection, a clickable board, live coach
   feedback, and a move list coloured by classification.
 
@@ -236,5 +322,9 @@ move list colours each row, so mistakes and blunders are visible at a glance.
   proprietary classifier.
 - The rule-based drills are heuristic. The AI note is optional and can be
   disabled entirely.
-- The dataset is instance-local JSON; there is no multi-user history or database
-  migration path.
+- Puzzle correctness compares your move with the engine's top choice at
+  `COACH_PUZZLE_ANALYSIS_DEPTH`; an equally good alternative is marked wrong.
+- Notifications are one-way summaries. There is no reply handling or delivery
+  retry beyond the next scheduled refresh.
+- The dataset and puzzle progress are instance-local JSON; there is no
+  multi-user history or database migration path.

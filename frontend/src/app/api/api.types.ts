@@ -221,6 +221,60 @@ export interface CoachRadarMetric {
   value: number;
 }
 
+export interface CoachTrendPoint {
+  date: string;
+  games: number;
+  moves: number;
+  mistakes: number;
+  blunders: number;
+  brilliantMoves: number;
+  averageCentipawnLoss: number | null;
+  mistakesPer100Moves: number | null;
+}
+
+export interface CoachPuzzle {
+  id: string;
+  gameUrl: string | null;
+  account: string | null;
+  color: 'WHITE' | 'BLACK' | string | null;
+  opponent: string | null;
+  opponentRating: number | null;
+  playedAt: string | null;
+  moveNumber: number;
+  ply: number;
+  fen: string;
+  playedSan: string;
+  playedUci: string;
+  classification: string;
+  centipawnLoss: number | null;
+  phase: string | null;
+  patterns: string[];
+  dueDate: string | null;
+  attempts: number;
+  successes: number;
+  intervalDays: number;
+  due: boolean;
+}
+
+export interface CoachPuzzlesResponse {
+  puzzles: CoachPuzzle[];
+  due: number;
+  total: number;
+}
+
+export interface CoachPuzzleAttempt {
+  id: string;
+  correct: boolean;
+  playedUci: string;
+  bestMove: string;
+  line: string[];
+  lineSan: string[];
+  centipawns: number | null;
+  mateIn: number | null;
+  message: string;
+  puzzle: CoachPuzzle;
+}
+
 export interface CoachNarrative {
   date: string | null;
   source: 'AI' | 'RULE_BASED' | string;
@@ -246,6 +300,9 @@ export interface CoachInsights {
   pieces: CoachCount[];
   squares: CoachCount[];
   patterns: CoachCount[];
+  trend: CoachTrendPoint[];
+  baselineRadar: CoachRadarMetric[];
+  trendDays: number;
 }
 
 export interface PracticePlayedMove {

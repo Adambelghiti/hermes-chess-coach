@@ -4,17 +4,21 @@ import com.hermeschesscoach.dto.CoachAccountInfo;
 import com.hermeschesscoach.dto.CoachAccountsResponse;
 import com.hermeschesscoach.dto.CoachInsightsResponse;
 import com.hermeschesscoach.dto.CoachNarrativeResponse;
+import com.hermeschesscoach.dto.CoachPuzzleAttemptResponse;
+import com.hermeschesscoach.dto.CoachPuzzlesResponse;
 import com.hermeschesscoach.dto.CoachRefreshStatus;
 import com.hermeschesscoach.dto.CoachStatusResponse;
 import com.hermeschesscoach.dto.PracticeGameRequest;
 import com.hermeschesscoach.dto.PracticeGameResponse;
 import com.hermeschesscoach.dto.PracticeMoveRequest;
+import com.hermeschesscoach.dto.PuzzleAttemptRequest;
 import com.hermeschesscoach.dto.ReviewErrorResponse;
 import com.hermeschesscoach.model.CoachDataset;
 import com.hermeschesscoach.service.CoachAccountService;
 import com.hermeschesscoach.service.CoachIngestionService;
 import com.hermeschesscoach.service.CoachInsightsService;
 import com.hermeschesscoach.service.CoachNarrativeService;
+import com.hermeschesscoach.service.CoachPuzzleService;
 import com.hermeschesscoach.service.CoachStore;
 import com.hermeschesscoach.service.CoachUnavailableException;
 import com.hermeschesscoach.service.PracticeGameService;
@@ -54,6 +58,7 @@ public class CoachController {
     private final CoachNarrativeService narrative;
     private final CoachIngestionService ingestion;
     private final PracticeGameService practice;
+    private final CoachPuzzleService puzzles;
 
     public CoachController(
             @Value("${stockfish.path:}") String stockfishPath,
@@ -62,7 +67,8 @@ public class CoachController {
             CoachInsightsService insights,
             CoachNarrativeService narrative,
             CoachIngestionService ingestion,
-            PracticeGameService practice) {
+            PracticeGameService practice,
+            CoachPuzzleService puzzles) {
         this.engineConfigured = isEngineConfigured(stockfishPath);
         this.accounts = accounts;
         this.store = store;
@@ -70,6 +76,7 @@ public class CoachController {
         this.narrative = narrative;
         this.ingestion = ingestion;
         this.practice = practice;
+        this.puzzles = puzzles;
     }
 
     @GetMapping("/status")
@@ -117,8 +124,10 @@ public class CoachController {
             @RequestParam(required = false) Integer minRating,
             @RequestParam(required = false) Integer maxRating,
             @RequestParam(required = false)
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        return insights.build(store.load(), accounts.accounts(), minRating, maxRating, date);
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(defaultValue = "30") int trendDays) {
+        return insights.build(store.load(), accounts.accounts(), minRating, maxRating, date,
+                trendDays);
     }
 
     @GetMapping("/narrative")
@@ -141,6 +150,24 @@ public class CoachController {
         return practice.start(
                 request == null ? null : request.rating(),
                 request == null ? null : request.color());
+    }
+
+    @GetMapping("/puzzles")
+    public CoachPuzzlesResponse getPuzzles(
+            @RequestParam(defaultValue = "true") boolean dueOnly,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Integer minRating,
+            @RequestParam(required = false) Integer maxRating,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return puzzles.list(dueOnly, limit, minRating, maxRating, date);
+    }
+
+    @PostMapping("/puzzles/{id}/attempt")
+    public CoachPuzzleAttemptResponse attemptPuzzle(
+            @PathVariable String id,
+            @RequestBody(required = false) PuzzleAttemptRequest request) {
+        return puzzles.attempt(id, request == null ? null : request.uci());
     }
 
     @GetMapping("/practice/games/{id}")

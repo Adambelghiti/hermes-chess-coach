@@ -203,6 +203,15 @@ caches, permits and the coach dataset are instance-local.
 | `COACH_ANALYSIS_DEPTH` | 12; imported-game review depth, 1–20 |
 | `COACH_MAX_GAMES_PER_ACCOUNT` | 50; safety cap for one day's games per account, 1–50 |
 | `COACH_PRACTICE_ANALYSIS_DEPTH` | 12; live practice classification depth, 1–20 |
+| `COACH_PUZZLE_ANALYSIS_DEPTH` | 12; puzzle attempt depth, 1–20 |
+| `COACH_SCHEDULE_ENABLED` | `true`; daily background refresh. Manual refresh always works |
+| `COACH_SCHEDULE_CRON` | `0 0 8 * * *`; Spring cron, evaluated in `COACH_TIME_ZONE` |
+| `COACH_NOTIFY_DISCORD_WEBHOOK` | Empty; Discord webhook for the daily summary |
+| `COACH_NOTIFY_TELEGRAM_BOT_TOKEN` | Empty; Telegram bot token (with chat id) |
+| `COACH_NOTIFY_TELEGRAM_CHAT_ID` | Empty; Telegram chat/channel id |
+| `COACH_NOTIFY_WEBHOOK_URL` | Empty; generic JSON webhook receiving `{"text":"..."}` |
+| `COACH_NOTIFY_EMAIL_TO` / `COACH_NOTIFY_EMAIL_FROM` | Empty; email summary recipients/sender |
+| `SPRING_MAIL_HOST` / `SPRING_MAIL_PORT` / `SPRING_MAIL_USERNAME` / `SPRING_MAIL_PASSWORD` | Empty/unset; standard Spring Mail settings for email summaries |
 | `COACH_AI_ENABLED` | `false`; enables the optional local Ollama narrative. Rule-based plan always works |
 | `COACH_AI_URL` | `http://localhost:11434`; Ollama base URL, must be http(s) without credentials |
 | `COACH_AI_MODEL` | `llama3.2`; Ollama model name |

@@ -19,6 +19,18 @@
       <button
         type="button"
         role="tab"
+        [class.active]="tab() === 'puzzles'"
+        [attr.aria-selected]="tab() === 'puzzles'"
+        (click)="setTab('puzzles')"
+      >
+        Puzzles
+        @if ((puzzles()?.due ?? 0) > 0) {
+          <span class="tab-badge">{{ puzzles()?.due }}</span>
+        }
+      </button>
+      <button
+        type="button"
+        role="tab"
         [class.active]="tab() === 'practice'"
         [attr.aria-selected]="tab() === 'practice'"
         (click)="setTab('practice')"
@@ -183,7 +195,11 @@
               }
             </div>
             <div class="radar-layout">
-              <app-radar-chart [metrics]="data.radar"></app-radar-chart>
+              <app-radar-chart
+                [metrics]="data.radar"
+                [baseline]="baselineRadar()"
+                [baselineLabel]="baselineLabel()"
+              ></app-radar-chart>
 
               @if (data.daily; as daily) {
                 @if (daily.worstGame; as worst) {
@@ -258,6 +274,50 @@
                 </div>
               }
             }
+          </section>
+
+          <section class="insight-panel wide trend-panel">
+            <div class="panel-head">
+              <div>
+                <h2>Mistake trend</h2>
+                <p class="muted">
+                  Daily average centipawn loss and mistakes per 100 moves. The radar compares the
+                  selected day with the same window.
+                </p>
+              </div>
+              <div class="trend-toggle" role="group" aria-label="Trend window">
+                <button
+                  type="button"
+                  [class.active]="trendDays() === 7"
+                  (click)="setTrendDays(7)"
+                >
+                  7 days
+                </button>
+                <button
+                  type="button"
+                  [class.active]="trendDays() === 30"
+                  (click)="setTrendDays(30)"
+                >
+                  30 days
+                </button>
+              </div>
+            </div>
+
+            <div class="trend-grid">
+              <app-trend-chart
+                [points]="trend()"
+                metric="averageCentipawnLoss"
+                label="Average CPL"
+                unit="CPL"
+              ></app-trend-chart>
+              <app-trend-chart
+                [points]="trend()"
+                metric="mistakesPer100Moves"
+                label="Mistakes per 100 moves"
+                unit="per 100"
+                tone="bronze"
+              ></app-trend-chart>
+            </div>
           </section>
 
           <section class="insight-panel wide">
@@ -373,6 +433,136 @@
         }
       }
     }
+  }
+
+  @if (tab() === 'puzzles') {
+    <section class="puzzle-header">
+      <div>
+        <h2>Puzzle trainer</h2>
+        <p class="muted">
+          Built from your own mistakes and blunders. Find the move you should have played; answers
+          are only revealed after you commit.
+        </p>
+      </div>
+      <div class="puzzle-counts">
+        <span class="count-pill due">{{ puzzles()?.due ?? 0 }} due</span>
+        <span class="count-pill">{{ puzzles()?.total ?? 0 }} total</span>
+      </div>
+    </section>
+
+    @if (puzzleError()) {
+      <div class="alert error" role="alert">{{ puzzleError() }}</div>
+    }
+
+    <div class="puzzle-layout">
+      <aside class="puzzle-list-column" aria-label="Puzzle queue">
+        @if (puzzleLoading()) {
+          <div class="state-card" role="status">
+            <div class="spinner" aria-hidden="true"></div>
+            <p>Loading puzzles…</p>
+          </div>
+        } @else {
+          <div class="puzzle-list">
+            @for (item of puzzles()?.puzzles ?? []; track item.id) {
+              <button
+                type="button"
+                class="puzzle-card"
+                [class.active]="activePuzzle()?.id === item.id"
+                [attr.data-class]="item.classification"
+                (click)="selectPuzzle(item)"
+              >
+                <span class="puzzle-card-head">
+                  <span class="puzzle-class">{{ item.classification }}</span>
+                  <span class="muted">move {{ item.moveNumber }}</span>
+                </span>
+                <span class="puzzle-card-meta">
+                  {{ item.phase || 'Position' }} · vs {{ item.opponent || 'opponent' }}
+                  ({{ item.opponentRating ?? 'unrated' }})
+                </span>
+                @if (item.patterns.length > 0) {
+                  <span class="puzzle-card-patterns">{{ item.patterns.join(' · ') }}</span>
+                }
+                <span class="puzzle-card-progress">
+                  {{ item.attempts }} attempt{{ item.attempts === 1 ? '' : 's' }} ·
+                  {{ item.successes }} solved
+                </span>
+              </button>
+            } @empty {
+              <div class="empty-state compact">
+                <h3>No puzzles due</h3>
+                <p class="muted">
+                  You are caught up. New puzzles appear as fresh mistakes are imported, and solved
+                  puzzles return on a spaced schedule.
+                </p>
+                <button type="button" class="btn-secondary" (click)="loadPuzzles()">
+                  Check again
+                </button>
+              </div>
+            }
+          </div>
+        }
+      </aside>
+
+      <div class="puzzle-board-column">
+        @if (activePuzzle(); as puzzle) {
+          <app-board
+            [fen]="puzzle.fen"
+            [orientation]="puzzleOrientation()"
+            [interactive]="!puzzleAttempt() && !puzzleBusy()"
+            [selectedSquare]="puzzleSelected()"
+            [legalTargets]="puzzleTargets()"
+            (squareClick)="onPuzzleSquareClick($event)"
+          ></app-board>
+
+          <div class="puzzle-prompt">
+            <span class="turn-pill active">
+              {{ puzzle.color === 'WHITE' ? 'White' : 'Black' }} to find the best move
+            </span>
+            <span class="muted">
+              You played {{ puzzle.playedSan }} ({{ puzzle.classification }})
+              @if (puzzle.opponent) {
+                vs {{ puzzle.opponent }}
+              }
+            </span>
+          </div>
+
+          @if (puzzleAttempt(); as result) {
+            <div
+              class="puzzle-feedback"
+              [class.correct]="result.correct"
+              [class.wrong]="!result.correct"
+              aria-live="polite"
+            >
+              <p class="feedback-head">
+                {{ result.correct ? 'Correct' : 'Not the best move' }}
+              </p>
+              <p>{{ result.message }}</p>
+              @if (puzzleLine().length > 0) {
+                <p class="engine-line">
+                  Engine line: <strong>{{ puzzleLine().join(' ') }}</strong>
+                </p>
+              }
+            </div>
+
+            <button type="button" class="btn-primary" (click)="nextPuzzle()">
+              Next puzzle
+            </button>
+          } @else if (puzzleBusy()) {
+            <p class="muted" role="status">Checking with the engine…</p>
+          } @else {
+            <p class="hint">Click a piece, then its destination square.</p>
+          }
+        } @else {
+          <div class="empty-state">
+            <h2>Pick a puzzle</h2>
+            <p>
+              Choose a position on the left. The board shows the moment before your mistake, so you
+              can find the move the engine preferred.
+            </p>
+          </div>
+        }
+      </div>
+    </div>
   }
 
   @if (tab() === 'practice') {

@@ -6,6 +6,7 @@ import com.hermeschesscoach.dto.CoachInsightsResponse;
 import com.hermeschesscoach.dto.CoachOpeningInsight;
 import com.hermeschesscoach.dto.CoachPhaseInsight;
 import com.hermeschesscoach.dto.CoachRadarMetric;
+import com.hermeschesscoach.dto.CoachTrendPoint;
 import com.hermeschesscoach.dto.CoachWorstGame;
 import com.hermeschesscoach.model.CoachDataset;
 import com.hermeschesscoach.model.CoachFlaggedMove;
@@ -79,13 +80,21 @@ public class CoachInsightsService {
 
     public CoachInsightsResponse build(CoachDataset dataset, List<String> accounts,
             Integer minRating, Integer maxRating) {
-        return build(dataset, accounts, minRating, maxRating, null);
+        return build(dataset, accounts, minRating, maxRating, null, 30);
     }
 
     public CoachInsightsResponse build(CoachDataset dataset, List<String> accounts,
             Integer minRating, Integer maxRating, LocalDate requestedDate) {
+        return build(dataset, accounts, minRating, maxRating, requestedDate, 30);
+    }
+
+    public CoachInsightsResponse build(CoachDataset dataset, List<String> accounts,
+            Integer minRating, Integer maxRating, LocalDate requestedDate, int requestedTrendDays) {
         if (minRating != null && maxRating != null && minRating > maxRating) {
             throw new IllegalArgumentException("minRating must not exceed maxRating");
+        }
+        if (requestedTrendDays < 7 || requestedTrendDays > 90) {
+            throw new IllegalArgumentException("trendDays must be between 7 and 90");
         }
 
         LocalDate date = requestedDate == null
@@ -98,6 +107,19 @@ public class CoachInsightsService {
                 .toList();
 
         List<CoachFlaggedMove> flagged = games.stream()
+                .flatMap(game -> game.flaggedMoves().stream())
+                .toList();
+
+        LocalDate trendStart = date.minusDays(requestedTrendDays - 1L);
+        List<CoachGameRecord> windowGames = dataset.games().stream()
+                .filter(game -> inRatingRange(game, minRating, maxRating))
+                .filter(game -> {
+                    LocalDate played = playedDate(game.playedAt());
+                    return played != null && !played.isBefore(trendStart) && !played.isAfter(date);
+                })
+                .toList();
+        List<CoachFlaggedMove> baselineFlagged = windowGames.stream()
+                .filter(game -> !date.equals(playedDate(game.playedAt())))
                 .flatMap(game -> game.flaggedMoves().stream())
                 .toList();
 
@@ -116,7 +138,54 @@ public class CoachInsightsService {
                 phases(flagged),
                 pieces(flagged),
                 squares(flagged),
-                patterns(flagged));
+                patterns(flagged),
+                trend(trendStart, date, windowGames),
+                radar(baselineFlagged),
+                requestedTrendDays);
+    }
+
+    private List<CoachTrendPoint> trend(LocalDate start, LocalDate end,
+            List<CoachGameRecord> games) {
+        Map<LocalDate, List<CoachGameRecord>> byDay = new HashMap<>();
+        for (CoachGameRecord game : games) {
+            LocalDate played = playedDate(game.playedAt());
+            if (played != null) {
+                byDay.computeIfAbsent(played, key -> new ArrayList<>()).add(game);
+            }
+        }
+
+        List<CoachTrendPoint> points = new ArrayList<>();
+        for (LocalDate day = start; !day.isAfter(end); day = day.plusDays(1)) {
+            List<CoachGameRecord> dayGames = byDay.getOrDefault(day, List.of());
+            List<CoachFlaggedMove> flagged = dayGames.stream()
+                    .flatMap(game -> game.flaggedMoves().stream())
+                    .toList();
+            int moves = dayGames.stream().mapToInt(CoachGameRecord::moveCount).sum();
+            int mistakes = count(flagged, "MISTAKE");
+            int blunders = count(flagged, "BLUNDER");
+            List<CoachGameRecord> rated = dayGames.stream()
+                    .filter(game -> game.averageCentipawnLoss() != null)
+                    .toList();
+            Double averageCpl = rated.isEmpty()
+                    ? null
+                    : round1(rated.stream()
+                            .mapToDouble(CoachGameRecord::averageCentipawnLoss)
+                            .average()
+                            .orElse(0));
+            Double per100 = moves == 0
+                    ? null
+                    : round1((mistakes + blunders) * 100.0 / moves);
+            points.add(new CoachTrendPoint(
+                    day.toString(),
+                    dayGames.size(),
+                    moves,
+                    mistakes,
+                    blunders,
+                    dayGames.stream().mapToInt(CoachGameRecord::brilliantMoves).sum(),
+                    averageCpl,
+                    per100));
+        }
+        return points;
     }
 
     private boolean inRatingRange(CoachGameRecord game, Integer minRating, Integer maxRating) {

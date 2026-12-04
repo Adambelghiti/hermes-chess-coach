@@ -4,6 +4,7 @@ import com.hermeschesscoach.dto.CoachCount;
 import com.hermeschesscoach.dto.CoachDailySummary;
 import com.hermeschesscoach.dto.CoachInsightsResponse;
 import com.hermeschesscoach.dto.CoachRadarMetric;
+import com.hermeschesscoach.dto.CoachTrendPoint;
 import com.hermeschesscoach.model.CoachDataset;
 import com.hermeschesscoach.model.CoachFlaggedMove;
 import com.hermeschesscoach.model.CoachGameRecord;
@@ -173,6 +174,87 @@ class CoachInsightsServiceTest {
         assertTrue(result.radar().stream().allMatch(metric -> metric.value() == 0));
         assertEquals(64, result.squares().size());
         assertEquals(3, result.phases().size());
+    }
+
+    @Test
+    void shouldBuildAMultiDayTrendAndABaselineRadarThatIgnoresTheSelectedDay() {
+        CoachDataset multiDay = new CoachDataset("2026-01-05T00:00:00Z", List.of(
+                game("2025-12-30T10:00:00Z", "https://chess.com/game/dec30", "alice", "WHITE",
+                        1200, "C20", "King's Pawn Game", 40, 1, 40.0,
+                        flagged(3, 2, "WHITE", "Qh5", "MISTAKE", "OPENING", "QUEEN", "h5",
+                                List.of("QUEEN_EARLY")),
+                        flagged(7, 4, "WHITE", "Qxf7", "BLUNDER", "OPENING", "QUEEN", "f7",
+                                List.of("HANGING_PIECE"))),
+                game("2025-12-31T10:00:00Z", "https://chess.com/game/dec31", "alice", "WHITE",
+                        1300, "D00", "Queen's Pawn Game", 60, 0, 80.0,
+                        flagged(21, 11, "WHITE", "Nf3", "MISTAKE", "MIDDLEGAME", "KNIGHT", "f3",
+                                List.of("FORK"))),
+                game("2026-01-01T10:00:00Z", "https://chess.com/game/jan1", "alice", "WHITE",
+                        1400, "C20", "King's Pawn Game", 40, 2, 50.0,
+                        flagged(11, 6, "WHITE", "Qh5", "MISTAKE", "OPENING", "QUEEN", "h5",
+                                List.of("QUEEN_EARLY"))),
+                // Outside the trend window (after the selected day): must not leak in.
+                game("2026-01-02T10:00:00Z", "https://chess.com/game/jan2", "alice", "WHITE",
+                        1500, "D00", "Queen's Pawn Game", 20, 0, 500.0,
+                        flagged(5, 3, "WHITE", "Nf3", "BLUNDER", "OPENING", "KNIGHT", "f3",
+                                List.of("HANGING_PIECE")))));
+
+        CoachInsightsResponse result = service.build(multiDay, List.of("alice"), null, null);
+
+        assertEquals("2026-01-01", result.date());
+        assertEquals(30, result.trendDays());
+        assertEquals(30, result.trend().size());
+        assertEquals("2025-12-03", result.trend().getFirst().date());
+
+        CoachTrendPoint today = result.trend().getLast();
+        assertEquals("2026-01-01", today.date());
+        assertEquals(1, today.games());
+        assertEquals(1, today.mistakes());
+        assertEquals(0, today.blunders());
+        assertEquals(2, today.brilliantMoves());
+        assertEquals(50.0, today.averageCentipawnLoss(), 0.001);
+        assertEquals(2.5, today.mistakesPer100Moves(), 0.001);
+
+        CoachTrendPoint emptyDay = result.trend().stream()
+                .filter(point -> point.date().equals("2025-12-29"))
+                .findFirst().orElseThrow();
+        assertEquals(0, emptyDay.games());
+        assertNull(emptyDay.averageCentipawnLoss());
+        assertNull(emptyDay.mistakesPer100Moves());
+
+        Map<String, CoachRadarMetric> baseline = result.baselineRadar().stream()
+                .collect(Collectors.toMap(CoachRadarMetric::key, Function.identity()));
+        assertEquals(7, baseline.size());
+        assertEquals(2, baseline.get("OPENING").count());
+        assertEquals(67, baseline.get("OPENING").value());
+        assertEquals(1, baseline.get("MIDDLEGAME").count());
+        assertEquals(33, baseline.get("MIDDLEGAME").value());
+
+        Map<String, CoachRadarMetric> todayRadar = result.radar().stream()
+                .collect(Collectors.toMap(CoachRadarMetric::key, Function.identity()));
+        assertEquals(100, todayRadar.get("OPENING").value());
+    }
+
+    @Test
+    void shouldSupportAConfigurableSevenDayTrendWindow() {
+        CoachInsightsResponse result = service.build(
+                dataset, List.of("alice", "bob"), null, null,
+                LocalDate.of(2026, 1, 1), 7);
+
+        assertEquals(7, result.trendDays());
+        assertEquals(7, result.trend().size());
+        assertEquals("2025-12-26", result.trend().getFirst().date());
+        assertEquals("2026-01-01", result.trend().getLast().date());
+    }
+
+    @Test
+    void shouldApplyTheRatingFilterToTheTrendAndBaseline() {
+        CoachInsightsResponse result = service.build(dataset, List.of("alice", "bob"), 1500, 2000);
+
+        assertEquals(1, result.trend().getLast().games());
+        assertEquals(80.0, result.trend().getLast().averageCentipawnLoss(), 0.001);
+        assertEquals(0, result.baselineRadar().stream()
+                .mapToInt(CoachRadarMetric::count).sum());
     }
 
     private static CoachGameRecord game(String playedAt, String url, String account, String color,

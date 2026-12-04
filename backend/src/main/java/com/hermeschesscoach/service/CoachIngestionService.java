@@ -20,6 +20,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
@@ -61,6 +62,7 @@ public class CoachIngestionService {
     private final int depth;
     private final Clock clock;
     private final ZoneId zone;
+    private final ApplicationEventPublisher events;
     private final ExecutorService executor;
     private final AtomicReference<CoachRefreshStatus> status =
             new AtomicReference<>(CoachRefreshStatus.idle(List.of()));
@@ -76,7 +78,7 @@ public class CoachIngestionService {
             @Value("${coach.analysis-depth:12}") int depth,
             @Value("${coach.time-zone:UTC}") String timeZone) {
         this(chessCom, reviews, accounts, store, patterns, maxGamesPerAccount, depth,
-                Clock.systemUTC(), ZoneId.of(timeZone));
+                Clock.systemUTC(), ZoneId.of(timeZone), event -> { });
     }
 
     CoachIngestionService(
@@ -89,6 +91,21 @@ public class CoachIngestionService {
             int depth,
             Clock clock,
             ZoneId zone) {
+        this(chessCom, reviews, accounts, store, patterns, maxGamesPerAccount, depth,
+                clock, zone, event -> { });
+    }
+
+    CoachIngestionService(
+            ChessComService chessCom,
+            GameReviewService reviews,
+            CoachAccountService accounts,
+            CoachStore store,
+            CoachPatternService patterns,
+            int maxGamesPerAccount,
+            int depth,
+            Clock clock,
+            ZoneId zone,
+            ApplicationEventPublisher events) {
         if (maxGamesPerAccount < 1 || maxGamesPerAccount > 50) {
             throw new IllegalArgumentException("Coach game limit must be 1–50 per account");
         }
@@ -104,6 +121,7 @@ public class CoachIngestionService {
         this.depth = depth;
         this.clock = clock;
         this.zone = zone;
+        this.events = events;
         this.executor = Executors.newSingleThreadExecutor(
                 Thread.ofPlatform().daemon().name("coach-refresh-").factory());
         status.set(CoachRefreshStatus.idle(accounts.accounts()));
@@ -173,11 +191,21 @@ public class CoachIngestionService {
                         startedAt, null, accounts.accounts()));
             }
 
-            store.save(new CoachDataset(Instant.now().toString(), List.copyOf(byUrl.values())));
-            status.set(new CoachRefreshStatus("SUCCEEDED", completed, total,
+            CoachDataset saved = new CoachDataset(
+                    Instant.now().toString(), List.copyOf(byUrl.values()));
+            store.save(saved);
+            CoachRefreshStatus succeeded = new CoachRefreshStatus("SUCCEEDED", completed, total,
                     total == 0 ? "Everything is already up to date."
                             : "Imported " + completed + " new game" + (completed == 1 ? "" : "s") + ".",
-                    startedAt, Instant.now().toString(), accounts.accounts()));
+                    startedAt, Instant.now().toString(), accounts.accounts());
+            status.set(succeeded);
+            try {
+                events.publishEvent(new CoachRefreshCompletedEvent(succeeded, saved, targetDate));
+            } catch (RuntimeException listenerFailure) {
+                // Notifications are best-effort: the dataset is already saved, so a
+                // broken listener must not turn a successful refresh into a failure.
+                LOG.warn("Coach refresh completed but a completion listener failed", listenerFailure);
+            }
         } catch (Exception failure) {
             LOG.warn("Coach refresh failed after {} of {} games", completed, total, failure);
             String message = failure.getMessage();

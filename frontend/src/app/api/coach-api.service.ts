@@ -5,6 +5,8 @@ import {
   CoachAccountsResponse,
   CoachInsights,
   CoachNarrative,
+  CoachPuzzleAttempt,
+  CoachPuzzlesResponse,
   CoachRefreshStatus,
   CoachStatus,
   JobStatusResponse,
@@ -94,12 +96,36 @@ export class CoachApiService {
     minRating?: number | null,
     maxRating?: number | null,
     date?: string | null,
+    trendDays?: number,
   ): Observable<CoachInsights> {
     let params = new HttpParams();
     if (minRating != null) params = params.set('minRating', minRating);
     if (maxRating != null) params = params.set('maxRating', maxRating);
     if (date) params = params.set('date', date);
+    if (trendDays != null) params = params.set('trendDays', trendDays);
     return this.http.get<CoachInsights>(`${this.baseUrl}/coach/insights`, { params });
+  }
+
+  getCoachPuzzles(
+    dueOnly = true,
+    limit?: number | null,
+    minRating?: number | null,
+    maxRating?: number | null,
+    date?: string | null,
+  ): Observable<CoachPuzzlesResponse> {
+    let params = new HttpParams().set('dueOnly', dueOnly);
+    if (limit != null) params = params.set('limit', limit);
+    if (minRating != null) params = params.set('minRating', minRating);
+    if (maxRating != null) params = params.set('maxRating', maxRating);
+    if (date) params = params.set('date', date);
+    return this.http.get<CoachPuzzlesResponse>(`${this.baseUrl}/coach/puzzles`, { params });
+  }
+
+  attemptCoachPuzzle(id: string, uci: string): Observable<CoachPuzzleAttempt> {
+    return this.http.post<CoachPuzzleAttempt>(
+      `${this.baseUrl}/coach/puzzles/${encodeURIComponent(id)}/attempt`,
+      { uci },
+    );
   }
 
   getCoachNarrative(

@@ -4,9 +4,11 @@ Java 21 / Spring Boot backend for Chess.com imports, PGN/FEN replay, bounded
 Stockfish reviews, Chess.com-inspired move classifications and player statistics,
 with an Angular frontend for imports, review and dashboards. The coach feature
 analyses only two configured Chess.com accounts, reports the previous day's
-games, brilliants and worst average-CPL game, draws a weakness radar, offers an
-optional local-AI training plan, and runs unrated practice games with live move
-feedback.
+games, brilliants and worst average-CPL game, tracks 7/30-day trends against a
+baseline radar, turns your own mistakes into spaced-repetition puzzles, offers an
+optional local-AI training plan, refreshes daily on a schedule with optional
+Discord/Telegram/webhook/email summaries, and runs unrated practice games with
+live move feedback.
 
 ## Backend guides
 

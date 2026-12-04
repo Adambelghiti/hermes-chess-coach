@@ -6,15 +6,19 @@ import {
   CoachAccountsResponse,
   CoachInsights,
   CoachNarrative,
+  CoachPuzzle,
+  CoachPuzzleAttempt,
+  CoachPuzzlesResponse,
   CoachRefreshStatus,
   PracticeGame,
   PracticePlayedMove,
 } from '../../api/api.types';
 import { BoardComponent } from '../../shared/board/board';
 import { RadarChartComponent } from '../../shared/radar-chart/radar-chart';
+import { TrendChartComponent } from '../../shared/trend-chart/trend-chart';
 import { toApiError } from '../../core/http-errors';
 
-type CoachTab = 'insights' | 'practice';
+type CoachTab = 'insights' | 'puzzles' | 'practice';
 
 interface PracticeMoveRow extends PracticePlayedMove {
   san: string;
@@ -30,7 +34,7 @@ interface HeatCell {
 @Component({
   selector: 'app-coach',
   standalone: true,
-  imports: [FormsModule, BoardComponent, RadarChartComponent],
+  imports: [FormsModule, BoardComponent, RadarChartComponent, TrendChartComponent],
   templateUrl: './coach.html',
   styleUrl: './coach.scss',
 })
@@ -48,6 +52,16 @@ export class CoachComponent implements OnInit, OnDestroy {
   minRating = signal<number | null>(null);
   maxRating = signal<number | null>(null);
   selectedDate = signal<string | null>(null);
+  trendDays = signal<number>(30);
+
+  puzzles = signal<CoachPuzzlesResponse | null>(null);
+  puzzleLoading = signal(false);
+  puzzleError = signal<string | null>(null);
+  activePuzzle = signal<CoachPuzzle | null>(null);
+  puzzleAttempt = signal<CoachPuzzleAttempt | null>(null);
+  puzzleBusy = signal(false);
+  puzzleSelected = signal<string | null>(null);
+  puzzleTargets = signal<string[]>([]);
 
   narrative = signal<CoachNarrative | null>(null);
   narrativeLoading = signal(false);
@@ -73,6 +87,16 @@ export class CoachComponent implements OnInit, OnDestroy {
   configuredAccounts = computed(() => this.accounts()?.accounts ?? []);
 
   displayDate = computed(() => this.selectedDate() ?? this.insights()?.date ?? '');
+
+  trend = computed(() => this.insights()?.trend ?? []);
+  baselineRadar = computed(() => this.insights()?.baselineRadar ?? []);
+  baselineLabel = computed(() => `${this.trendDays()}-day baseline`);
+
+  puzzleOrientation = computed<'white' | 'black'>(() =>
+    this.activePuzzle()?.color === 'BLACK' ? 'black' : 'white',
+  );
+
+  puzzleLine = computed(() => this.puzzleAttempt()?.lineSan ?? []);
 
   focus = computed(() => {
     const ranked = (this.insights()?.radar ?? [])
@@ -182,6 +206,15 @@ export class CoachComponent implements OnInit, OnDestroy {
 
   setTab(tab: CoachTab) {
     this.tab.set(tab);
+    if (tab === 'puzzles' && !this.puzzles()) {
+      this.loadPuzzles();
+    }
+  }
+
+  setTrendDays(days: number) {
+    if (days === this.trendDays()) return;
+    this.trendDays.set(days);
+    this.loadInsights();
   }
 
   loadAccounts() {
@@ -203,17 +236,24 @@ export class CoachComponent implements OnInit, OnDestroy {
     if (!this.configured()) return;
     this.loading.set(true);
     this.error.set(null);
-    this.api.getCoachInsights(this.minRating(), this.maxRating(), this.selectedDate()).subscribe({
-      next: (insights) => {
-        this.insights.set(insights);
-        this.loading.set(false);
-        this.loadNarrative(insights.date);
-      },
-      error: (failure) => {
-        this.loading.set(false);
-        this.error.set(toApiError(failure).message);
-      },
-    });
+    this.api
+      .getCoachInsights(
+        this.minRating(),
+        this.maxRating(),
+        this.selectedDate(),
+        this.trendDays(),
+      )
+      .subscribe({
+        next: (insights) => {
+          this.insights.set(insights);
+          this.loading.set(false);
+          this.loadNarrative(insights.date);
+        },
+        error: (failure) => {
+          this.loading.set(false);
+          this.error.set(toApiError(failure).message);
+        },
+      });
   }
 
   onDateChange(value: string) {
@@ -254,6 +294,117 @@ export class CoachComponent implements OnInit, OnDestroy {
     this.minRating.set(null);
     this.maxRating.set(null);
     this.loadInsights();
+  }
+
+  loadPuzzles() {
+    if (!this.configured()) return;
+    this.puzzleLoading.set(true);
+    this.puzzleError.set(null);
+    this.api
+      .getCoachPuzzles(
+        true,
+        null,
+        this.minRating(),
+        this.maxRating(),
+        this.selectedDate(),
+      )
+      .subscribe({
+        next: (puzzles) => {
+          this.puzzles.set(puzzles);
+          this.puzzleLoading.set(false);
+        },
+        error: (failure) => {
+          this.puzzleLoading.set(false);
+          this.puzzleError.set(toApiError(failure).message);
+        },
+      });
+  }
+
+  selectPuzzle(puzzle: CoachPuzzle) {
+    this.activePuzzle.set(puzzle);
+    this.puzzleAttempt.set(null);
+    this.clearPuzzleSelection();
+  }
+
+  nextPuzzle() {
+    this.activePuzzle.set(null);
+    this.puzzleAttempt.set(null);
+    this.clearPuzzleSelection();
+    this.loadPuzzles();
+  }
+
+  onPuzzleSquareClick(square: string) {
+    const puzzle = this.activePuzzle();
+    if (!puzzle || this.puzzleBusy() || this.puzzleAttempt()) return;
+
+    const position = new Chess(puzzle.fen);
+    const selected = this.puzzleSelected();
+    if (!selected) {
+      this.selectPuzzlePiece(square, position);
+      return;
+    }
+    if (selected === square) {
+      this.clearPuzzleSelection();
+      return;
+    }
+
+    const move = position
+      .moves({ verbose: true })
+      .find((candidate) => candidate.from === selected && candidate.to === square);
+    if (move) {
+      const uci = `${selected}${square}${move.promotion ?? ''}`;
+      this.attemptPuzzle(puzzle.id, uci);
+      return;
+    }
+
+    this.selectPuzzlePiece(square, position);
+  }
+
+  private selectPuzzlePiece(square: string, position: Chess) {
+    const piece = position.board().flat().find((cell) => cell?.square === square);
+    if (!piece || piece.color !== position.turn()) {
+      this.clearPuzzleSelection();
+      return;
+    }
+    this.puzzleSelected.set(square);
+    this.puzzleTargets.set(
+      position
+        .moves({ verbose: true })
+        .filter((move) => move.from === square)
+        .map((move) => move.to),
+    );
+  }
+
+  private attemptPuzzle(id: string, uci: string) {
+    this.puzzleBusy.set(true);
+    this.puzzleError.set(null);
+    this.clearPuzzleSelection();
+    this.api.attemptCoachPuzzle(id, uci).subscribe({
+      next: (attempt) => {
+        this.puzzleAttempt.set(attempt);
+        this.activePuzzle.set(attempt.puzzle);
+        this.puzzles.update((state) =>
+          state
+            ? {
+                ...state,
+                puzzles: state.puzzles.map((item) =>
+                  item.id === attempt.puzzle.id ? attempt.puzzle : item,
+                ),
+              }
+            : state,
+        );
+        this.puzzleBusy.set(false);
+      },
+      error: (failure) => {
+        this.puzzleBusy.set(false);
+        this.puzzleError.set(toApiError(failure).message);
+      },
+    });
+  }
+
+  private clearPuzzleSelection() {
+    this.puzzleSelected.set(null);
+    this.puzzleTargets.set([]);
   }
 
   refresh() {

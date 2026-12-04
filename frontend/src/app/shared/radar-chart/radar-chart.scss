@@ -28,12 +28,52 @@ svg {
   stroke-width: 1;
 }
 
+.baseline {
+  fill: rgba(203, 151, 96, 0.12);
+  stroke: var(--bronze, #cb9760);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 4;
+  stroke-linejoin: round;
+}
+
 .data {
   fill: rgba(129, 182, 76, 0.24);
   stroke: var(--accent);
   stroke-width: 2;
   stroke-linejoin: round;
   filter: drop-shadow(0 0 8px rgba(129, 182, 76, 0.25));
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem 1rem;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.swatch {
+  width: 0.9rem;
+  height: 0.45rem;
+  border-radius: 2px;
+
+  &.today {
+    background: rgba(129, 182, 76, 0.4);
+    border: 1.5px solid var(--accent);
+  }
+
+  &.baseline {
+    background: rgba(203, 151, 96, 0.16);
+    border: 1.5px dashed var(--bronze, #cb9760);
+  }
 }
 
 .dots circle {

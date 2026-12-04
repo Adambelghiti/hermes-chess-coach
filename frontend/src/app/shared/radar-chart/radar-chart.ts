@@ -26,6 +26,8 @@ interface RadarPoint {
 })
 export class RadarChartComponent {
   metrics = input<CoachRadarMetric[]>([]);
+  baseline = input<CoachRadarMetric[]>([]);
+  baselineLabel = input('baseline');
 
   private readonly center = 160;
   private readonly radius = 108;
@@ -69,6 +71,26 @@ export class RadarChartComponent {
       .join(' '),
   );
 
+  hasBaseline = computed(() => this.baseline().some((metric) => metric.value > 0));
+
+  baselinePoints = computed<RadarPoint[]>(() => {
+    const byKey = new Map(this.baseline().map((metric) => [metric.key, metric]));
+    return this.axes().map((axis) => {
+      const value = Math.max(0, Math.min(100, byKey.get(axis.key)?.value ?? 0));
+      const ratio = value / 100;
+      return {
+        x: this.center + (axis.x - this.center) * ratio,
+        y: this.center + (axis.y - this.center) * ratio,
+      };
+    });
+  });
+
+  baselinePolygon = computed(() =>
+    this.baselinePoints()
+      .map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`)
+      .join(' '),
+  );
+
   rings = computed(() =>
     [0.25, 0.5, 0.75, 1].map((scale) =>
       this.axes()
@@ -90,8 +112,11 @@ export class RadarChartComponent {
 
   ariaLabel = computed(() => {
     const top = this.topWeakness();
-    return top
+    const base = top
       ? `Weakness radar. Strongest signal: ${top.label}, ${top.value} percent of flagged moves.`
       : 'Weakness radar with no flagged moves yet.';
+    return this.hasBaseline()
+      ? `${base} Compared with the ${this.baselineLabel()}.`
+      : base;
   });
 }

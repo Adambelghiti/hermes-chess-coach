@@ -46,6 +46,9 @@ const coachInsights: CoachInsights = {
   pieces: [],
   squares: [],
   patterns: [],
+  trend: [],
+  baselineRadar: [],
+  trendDays: 30,
 };
 
 describe('Dashboard', () => {

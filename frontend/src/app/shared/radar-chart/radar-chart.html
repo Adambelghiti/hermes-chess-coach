@@ -14,6 +14,9 @@
       }
     </g>
 
+    @if (hasBaseline()) {
+      <polygon class="baseline" [attr.points]="baselinePolygon()" />
+    }
     <polygon class="data" [attr.points]="polygon()" />
 
     <g class="dots">
@@ -44,6 +47,13 @@
       }
     </g>
   </svg>
+
+  @if (hasBaseline()) {
+    <div class="legend" aria-hidden="true">
+      <span class="legend-item"><i class="swatch today"></i>Selected day</span>
+      <span class="legend-item"><i class="swatch baseline"></i>{{ baselineLabel() }}</span>
+    </div>
+  }
 
   @if (topWeakness(); as top) {
     <figcaption>

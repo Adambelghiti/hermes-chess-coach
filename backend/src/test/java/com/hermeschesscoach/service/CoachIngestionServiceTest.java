@@ -21,6 +21,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -170,6 +171,70 @@ class CoachIngestionServiceTest {
         assertEquals("2026-01-01", result.date());
         assertEquals(1, result.games());
         assertEquals("https://www.chess.com/game/live/paris", result.daily().worstGame().url());
+    }
+
+    @Test
+    void shouldPublishACompletionEventAfterASuccessfulRefresh() throws Exception {
+        ChessComService chessCom = mock(ChessComService.class);
+        GameReviewService reviews = mock(GameReviewService.class);
+        CoachPatternService patterns = mock(CoachPatternService.class);
+        CoachStore store = new CoachStore(directory.toString());
+        CoachAccountService accounts = new CoachAccountService("alice");
+        List<CoachRefreshCompletedEvent> events = new ArrayList<>();
+
+        ChessGameResponse yesterday = game("https://www.chess.com/game/live/1", PREVIOUS_DAY);
+        when(chessCom.getArchives("alice")).thenReturn(new ChessArchivesResponse(List.of(
+                "https://api.chess.com/pub/player/alice/games/2026/01")));
+        when(chessCom.getMonthlyGames("alice", 2026, 1))
+                .thenReturn(new ChessMonthlyGamesResponse(List.of(yesterday)));
+        when(reviews.analyzeGame(anyString(), eq(12))).thenReturn(review());
+        when(patterns.detect(anyString(), anyString(), anyString(), anyString(), anyInt()))
+                .thenReturn(List.of("HANGING_PIECE"));
+
+        CoachIngestionService service = new CoachIngestionService(
+                chessCom, reviews, accounts, store, patterns, 50, 12, clock, zone,
+                event -> events.add((CoachRefreshCompletedEvent) event));
+
+        service.start();
+        assertEquals("SUCCEEDED", await(service).state());
+
+        assertEquals(1, events.size());
+        assertEquals("SUCCEEDED", events.getFirst().status().state());
+        assertEquals(1, events.getFirst().dataset().games().size());
+        assertEquals("2026-01-01", events.getFirst().date().toString());
+    }
+
+    @Test
+    void shouldKeepTheRefreshSuccessfulWhenACompletionListenerThrows() throws Exception {
+        ChessComService chessCom = mock(ChessComService.class);
+        GameReviewService reviews = mock(GameReviewService.class);
+        CoachPatternService patterns = mock(CoachPatternService.class);
+        CoachStore store = new CoachStore(directory.toString());
+        CoachAccountService accounts = new CoachAccountService("alice");
+
+        ChessGameResponse yesterday = game("https://www.chess.com/game/live/1", PREVIOUS_DAY);
+        when(chessCom.getArchives("alice")).thenReturn(new ChessArchivesResponse(List.of(
+                "https://api.chess.com/pub/player/alice/games/2026/01")));
+        when(chessCom.getMonthlyGames("alice", 2026, 1))
+                .thenReturn(new ChessMonthlyGamesResponse(List.of(yesterday)));
+        when(reviews.analyzeGame(anyString(), eq(12))).thenReturn(review());
+        when(patterns.detect(anyString(), anyString(), anyString(), anyString(), anyInt()))
+                .thenReturn(List.of("HANGING_PIECE"));
+
+        CoachIngestionService service = new CoachIngestionService(
+                chessCom, reviews, accounts, store, patterns, 50, 12, clock, zone,
+                event -> {
+                    throw new IllegalStateException("notification channel exploded");
+                });
+
+        service.start();
+        CoachRefreshStatus status = await(service);
+        // Let the worker finish its catch block before reading the final state.
+        Thread.sleep(100);
+        status = service.status();
+
+        assertEquals("SUCCEEDED", status.state(), status.message());
+        assertEquals(1, store.load().games().size());
     }
 
     private static CoachRefreshStatus await(CoachIngestionService service)
