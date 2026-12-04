@@ -67,4 +67,100 @@
       </ul>
     }
   </section>
+
+  <section class="daily-debrief" aria-labelledby="daily-heading">
+    <div class="section-head debrief-head">
+      <div>
+        <p class="eyebrow">Yesterday's debrief</p>
+        <h2 id="daily-heading">{{ daily()?.date || 'Your latest day' }}</h2>
+      </div>
+      <a class="btn-ghost" routerLink="/coach">Open coach</a>
+    </div>
+
+    @if (coachLoading()) {
+      <p class="empty">Loading your daily debrief…</p>
+    } @else if (coach(); as report) {
+      @if (report.daily; as daily) {
+        @if (report.games === 0) {
+          <div class="empty-debrief">
+            <p>No games found for {{ daily.date }}.</p>
+            <a class="btn-primary" routerLink="/coach">Refresh yesterday's games</a>
+          </div>
+        } @else {
+          <div class="daily-metrics">
+            <div class="daily-metric">
+              <span>{{ daily.games }}</span>
+              <small>Games</small>
+            </div>
+            <div class="daily-metric warning">
+              <span>{{ daily.mistakes }}</span>
+              <small>Mistakes</small>
+            </div>
+            <div class="daily-metric danger">
+              <span>{{ daily.blunders }}</span>
+              <small>Blunders</small>
+            </div>
+            <div class="daily-metric accent">
+              <span>{{ daily.brilliantMoves }}</span>
+              <small>Brilliants</small>
+            </div>
+            <div class="daily-metric">
+              <span>{{ daily.averageCentipawnLoss ?? '—' }}</span>
+              <small>Average CPL</small>
+            </div>
+          </div>
+
+          <div class="daily-columns">
+            <section class="radar-panel">
+              <div class="panel-head">
+                <h3>Weakness radar</h3>
+                <span class="muted">share of flagged moves</span>
+              </div>
+              <app-radar-chart [metrics]="report.radar"></app-radar-chart>
+            </section>
+
+            <div class="daily-side">
+              @if (daily.worstGame; as worst) {
+                <section class="focus-card">
+                  <p class="card-kicker">Worst game by CPL</p>
+                  <h3>{{ worst.averageCentipawnLoss }} CPL · {{ worst.blunders }} blunder{{ worst.blunders === 1 ? '' : 's' }}</h3>
+                  <p class="muted">
+                    vs {{ worst.opponent || 'opponent' }}
+                    ({{ worst.opponentRating ?? 'unrated' }}) as
+                    {{ worst.color === 'WHITE' ? 'White' : 'Black' }}.
+                  </p>
+                  @if (worst.url) {
+                    <a
+                      class="btn-ghost"
+                      [href]="worst.url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Open on Chess.com
+                    </a>
+                  }
+                </section>
+              }
+
+              @if (focus(); as weakest) {
+                <section class="focus-card">
+                  <p class="card-kicker">Training focus</p>
+                  <h3>{{ weakest.label }}</h3>
+                  <p class="muted">
+                    {{ weakest.value }}% of flagged moves. Open the coach for drills and a
+                    personalised plan.
+                  </p>
+                  <a class="btn-secondary" routerLink="/coach">See the plan</a>
+                </section>
+              }
+            </div>
+          </div>
+        }
+      } @else {
+        <p class="empty">Refresh the coach to build yesterday's report.</p>
+      }
+    } @else {
+      <p class="empty">Connect to the backend to load your daily debrief.</p>
+    }
+  </section>
 </div>

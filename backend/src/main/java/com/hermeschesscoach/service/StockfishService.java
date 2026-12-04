@@ -28,7 +28,7 @@ import java.util.concurrent.TimeUnit;
 import io.micrometer.core.instrument.MeterRegistry;
 
 @Service
-public class StockfishService {
+public class StockfishService implements CoachEngine {
 
     private final String stockfishPath;
     private final long timeoutMillis;

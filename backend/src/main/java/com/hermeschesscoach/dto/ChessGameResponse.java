@@ -8,6 +8,7 @@ public record ChessGameResponse(
         String url,
         String pgn,
         @JsonProperty("time_class") String timeClass,
+        @JsonProperty("end_time") Long endTime,
         ChessGamePlayer white,
         ChessGamePlayer black
 ) {}

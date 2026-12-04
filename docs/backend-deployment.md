@@ -178,9 +178,11 @@ measure long-game workloads before reducing limits or raising quotas. The image
 has a JRE, no build tools/compiler, and a curl readiness healthcheck. Docker health
 is an observation, not an automatic restart-on-unhealthy policy.
 
-Jobs/results/counters are in-memory, lost on restart. No database, migration or
-volume is required. Do not scale replicas behind round-robin: ownership state,
-job lookup, quotas, caches and permits are instance-local.
+Jobs/results/counters are in-memory, lost on restart. The coach dataset is the
+only persistent state: Compose bind-mounts `./data/coach` so imported games
+survive container recreation. No database or schema migrations are required.
+Do not scale replicas behind round-robin: ownership state, job lookup, quotas,
+caches, permits and the coach dataset are instance-local.
 
 ## Environment and safe defaults
 
@@ -195,16 +197,34 @@ job lookup, quotas, caches and permits are instance-local.
 | `HERMES_RATE_REVIEWS_PER_MINUTE` | 12 review attempts per identity |
 | `REVIEW_MAX_ACTIVE_PER_CALLER` | 2 queued/running sync+async |
 | `REVIEW_MAX_PLIES` | 512 |
+| `COACH_ACCOUNTS` | Empty; up to two Chess.com usernames to analyse |
+| `COACH_TIME_ZONE` | `UTC`; time zone that defines the previous-day boundary, e.g. `Europe/Paris` |
+| `COACH_DATA_DIR` | `data/coach`; JSON dataset directory |
+| `COACH_ANALYSIS_DEPTH` | 12; imported-game review depth, 1–20 |
+| `COACH_MAX_GAMES_PER_ACCOUNT` | 50; safety cap for one day's games per account, 1–50 |
+| `COACH_PRACTICE_ANALYSIS_DEPTH` | 12; live practice classification depth, 1–20 |
+| `COACH_AI_ENABLED` | `false`; enables the optional local Ollama narrative. Rule-based plan always works |
+| `COACH_AI_URL` | `http://localhost:11434`; Ollama base URL, must be http(s) without credentials |
+| `COACH_AI_MODEL` | `llama3.2`; Ollama model name |
+| `COACH_AI_TIMEOUT_SECONDS` | 25; AI request timeout, 1–120 |
 | `JAVA_TOOL_OPTIONS` | Image: 50% heap, exit on OOM; keep native-memory headroom |
 
 Other Spring properties, defaults and units are listed in
 [async limits](asynchronous-game-reviews.md) and [operations](backend-operations.md).
 Override via a protected external Spring config file or `SPRING_APPLICATION_JSON`
 from your hosting secret/config facility; never commit it. Compose intentionally
-passes only auth/CORS; add other settings explicitly to its environment block if
-needed. Store raw bearer tokens in a secret manager, not Compose/YAML files.
-Hashes are also sensitive operational configuration. Container administrators
+passes only auth/CORS and coach settings; add other settings explicitly to its
+environment block if needed. Store raw bearer tokens in a secret manager, not
+Compose/YAML files. Hashes are also sensitive operational configuration. Container administrators
 can inspect environment values; this is not isolation from the host operator.
+
+Set `COACH_TIME_ZONE` to the player's local zone so the previous-day boundary
+matches what Chess.com showed. For the optional AI coach, Compose adds a
+`host.docker.internal:host-gateway` mapping and defaults `COACH_AI_URL` to
+`http://host.docker.internal:11434`, so an Ollama server running on the host is
+reachable. When running the backend directly, use
+`http://localhost:11434`. The coach degrades to the rule-based plan if the model
+is disabled, offline or returns an unusable response.
 
 ## Reverse proxy and hosting acceptance
 

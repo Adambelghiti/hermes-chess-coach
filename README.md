@@ -2,7 +2,11 @@
 
 Java 21 / Spring Boot backend for Chess.com imports, PGN/FEN replay, bounded
 Stockfish reviews, Chess.com-inspired move classifications and player statistics,
-with an Angular frontend for imports, review and dashboards.
+with an Angular frontend for imports, review and dashboards. The coach feature
+analyses only two configured Chess.com accounts, reports the previous day's
+games, brilliants and worst average-CPL game, draws a weakness radar, offers an
+optional local-AI training plan, and runs unrated practice games with live move
+feedback.
 
 ## Backend guides
 
@@ -12,6 +16,7 @@ with an Angular frontend for imports, review and dashboards.
 - [Resource safety, health and metrics](docs/backend-operations.md)
 - [Async review lifecycle and limits](docs/asynchronous-game-reviews.md)
 - [Player statistics](docs/player-performance-statistics.md)
+- [Coach insights and live practice](docs/coach.md)
 - [Brilliant approximation and calibration limitations](docs/brilliant-calibration.md)
 
 Run tests: `cd backend` then `./mvnw clean verify` (Windows: `./mvnw.cmd clean verify`).
@@ -30,6 +35,14 @@ IntelliJ IDEA, select the committed `Backend (dev)` run configuration, or add
 `--spring.profiles.active=dev` (or `SPRING_PROFILES_ACTIVE=dev`) to your own run
 configuration, and set `STOCKFISH_PATH` so reviews can start the engine. Never
 activate the `dev` profile in a deployment; see the security and deployment guides.
+
+The coach analyses only the usernames in `COACH_ACCOUNTS`; copy `.env.example`
+to `.env` and set them before using `/coach`. Each refresh imports the previous
+day in `COACH_TIME_ZONE` (set it to your local zone, e.g. `Europe/Paris`).
+Imported games are cached in `data/coach/dataset.json`. The conversational coach
+uses a deterministic rule-based plan by default; set `COACH_AI_ENABLED=true` to
+let a local Ollama model rewrite the prose from aggregate statistics only.
+Practice games are unrated and in-app only.
 
 The Docker build uses digest-pinned Java 21 and Node 22 images, installs Linux
 Stockfish, serves Angular through an unprivileged nginx container, and runs both

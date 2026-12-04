@@ -21,6 +21,10 @@ export const routes: Routes = [
         loadComponent: () => import('./features/import/import').then(m => m.ImportComponent)
       },
       {
+        path: 'coach',
+        loadComponent: () => import('./features/coach/coach').then(m => m.CoachComponent)
+      },
+      {
         path: 'review/:id',
         loadComponent: () => import('./features/review/review').then(m => m.ReviewComponent)
       }

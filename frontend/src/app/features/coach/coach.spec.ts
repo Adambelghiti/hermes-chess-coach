@@ -1,0 +1,367 @@
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
+
+import { CoachComponent } from './coach';
+import { authInterceptor } from '../../core/auth.interceptor';
+import {
+  CoachAccountsResponse,
+  CoachInsights,
+  CoachNarrative,
+  CoachRefreshStatus,
+  PracticeGame,
+} from '../../api/api.types';
+
+describe('Coach', () => {
+  let component: CoachComponent;
+  let fixture: ComponentFixture<CoachComponent>;
+  let http: HttpTestingController;
+
+  const accountsResponse: CoachAccountsResponse = {
+    configured: true,
+    accounts: [
+      { username: 'alice', games: 2, flaggedMoves: 4 },
+      { username: 'bob', games: 1, flaggedMoves: 1 },
+    ],
+    refresh: {
+      state: 'IDLE',
+      completed: 0,
+      total: 0,
+      message: null,
+      startedAt: null,
+      finishedAt: null,
+      accounts: ['alice', 'bob'],
+    },
+  };
+
+  const insightsResponse: CoachInsights = {
+    accounts: ['alice', 'bob'],
+    generatedAt: '2026-01-01T00:00:00Z',
+    date: '2026-01-01',
+    games: 3,
+    flaggedMoves: 5,
+    minRating: null,
+    maxRating: null,
+    daily: {
+      date: '2026-01-01',
+      games: 3,
+      mistakes: 3,
+      blunders: 2,
+      brilliantMoves: 1,
+      averageCentipawnLoss: 62.5,
+      worstGame: {
+        url: 'https://www.chess.com/game/live/3',
+        account: 'alice',
+        color: 'WHITE',
+        opponent: 'carol',
+        opponentRating: 1600,
+        result: 'loss',
+        playedAt: '2026-01-01T18:00:00Z',
+        moveCount: 40,
+        blunders: 2,
+        averageCentipawnLoss: 80,
+      },
+    },
+    radar: [
+      { key: 'TACTICS', label: 'Tactics', count: 2, value: 40 },
+      { key: 'OPENING', label: 'Opening', count: 1, value: 20 },
+    ],
+    openings: [
+      {
+        eco: 'C20',
+        name: "King's Pawn Game",
+        count: 3,
+        games: 2,
+        examples: ['Qh5 (move 2)'],
+      },
+    ],
+    moveNumbers: [{ key: '1-10', label: '1-10 moves', count: 4 }],
+    phases: [{ phase: 'OPENING', label: 'Opening', white: 2, black: 2 }],
+    pieces: [{ key: 'QUEEN', label: 'Queen', count: 2 }],
+    squares: [{ key: 'h5', label: 'h5', count: 2 }],
+    patterns: [{ key: 'QUEEN_EARLY', label: 'Early queen move', count: 2 }],
+  };
+
+  const narrativeResponse: CoachNarrative = {
+    date: '2026-01-01',
+    source: 'RULE_BASED',
+    headline: 'Training focus: Tactics',
+    narrative: 'You played 3 games and found one brilliant move.',
+    drills: ['Solve ten puzzles on loose pieces (10 min).'],
+    generatedAt: '2026-01-01T00:00:00Z',
+  };
+
+  const runningStatus: CoachRefreshStatus = {
+    state: 'RUNNING',
+    completed: 0,
+    total: 2,
+    message: 'Analysing games…',
+    startedAt: '2026-01-01T00:00:00Z',
+    finishedAt: null,
+    accounts: ['alice', 'bob'],
+  };
+
+  const finishedStatus: CoachRefreshStatus = {
+    ...runningStatus,
+    state: 'SUCCEEDED',
+    completed: 2,
+    message: 'Imported 2 new games.',
+    finishedAt: '2026-01-01T00:02:00Z',
+  };
+
+  const startedGame: PracticeGame = {
+    id: 'game-1',
+    fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+    playerColor: 'WHITE',
+    turn: 'WHITE',
+    rating: 1200,
+    status: 'ACTIVE',
+    result: null,
+    message: 'New game. You are White.',
+    moves: [],
+  };
+
+  const playedGame: PracticeGame = {
+    ...startedGame,
+    fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2',
+    turn: 'WHITE',
+    message: 'Good move.',
+    moves: [
+      {
+        ply: 1,
+        moveNumber: 1,
+        color: 'WHITE',
+        uci: 'e2e4',
+        classification: 'GOOD',
+        centipawnLoss: 30,
+        bestMove: 'e2e4',
+        comment: 'Good move.',
+      },
+      {
+        ply: 2,
+        moveNumber: 1,
+        color: 'BLACK',
+        uci: 'e7e5',
+        classification: null,
+        centipawnLoss: null,
+        bestMove: null,
+        comment: 'Engine reply.',
+      },
+    ],
+  };
+
+  async function createComponent() {
+    await TestBed.configureTestingModule({
+      imports: [CoachComponent],
+      providers: [
+        provideHttpClient(withInterceptors([authInterceptor])),
+        provideHttpClientTesting(),
+      ],
+    }).compileComponents();
+
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(CoachComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
+  function flushNarrative(narrative = narrativeResponse) {
+    http
+      .expectOne((request) => request.url === '/api/coach/narrative')
+      .flush(narrative);
+  }
+
+  function flushInitialLoad(accounts = accountsResponse) {
+    http.expectOne('/api/coach/accounts').flush(accounts);
+    if (accounts.configured) {
+      http.expectOne('/api/coach/insights').flush(insightsResponse);
+      flushNarrative();
+    }
+  }
+
+  afterEach(() => {
+    http.verify();
+    vi.useRealTimers();
+  });
+
+  it('loads the accounts and then the insights', async () => {
+    await createComponent();
+
+    flushInitialLoad();
+
+    expect(component.configured()).toBe(true);
+    expect(component.configuredAccounts().length).toBe(2);
+    expect(component.insights()?.games).toBe(3);
+    expect(component.loading()).toBe(false);
+  });
+
+  it('does not request insights when no accounts are configured', async () => {
+    await createComponent();
+
+    flushInitialLoad({
+      ...accountsResponse,
+      configured: false,
+      accounts: [],
+    });
+
+    expect(component.insights()).toBeNull();
+  });
+
+  it('polls a refresh until it finishes, then reloads the insights', async () => {
+    vi.useFakeTimers();
+    await createComponent();
+    flushInitialLoad();
+
+    component.refresh();
+    http
+      .expectOne({ method: 'POST', url: '/api/coach/refresh' })
+      .flush(runningStatus);
+    expect(component.refreshing()).toBe(true);
+
+    vi.advanceTimersByTime(2500);
+    http.expectOne('/api/coach/refresh').flush(finishedStatus);
+
+    // A completed refresh reloads the accounts, which in turn reloads insights.
+    http
+      .expectOne('/api/coach/accounts')
+      .flush({ ...accountsResponse, refresh: finishedStatus });
+    http.expectOne('/api/coach/insights').flush(insightsResponse);
+    flushNarrative();
+
+    expect(component.refreshing()).toBe(false);
+    expect(component.refreshStatus()?.completed).toBe(2);
+  });
+
+  it('rejects an inverted rating range without calling the server', async () => {
+    await createComponent();
+    flushInitialLoad();
+
+    component.minRating.set(1800);
+    component.maxRating.set(1200);
+    component.applyRatingFilter();
+
+    expect(component.error()).toContain('Minimum rating');
+  });
+
+  it('shows the daily report, weakness radar and rule-based narrative', async () => {
+    await createComponent();
+    flushInitialLoad();
+    fixture.detectChanges();
+
+    expect(component.insights()?.daily?.brilliantMoves).toBe(1);
+    expect(component.insights()?.daily?.averageCentipawnLoss).toBe(62.5);
+    expect(component.focus()?.key).toBe('TACTICS');
+    expect(component.narrative()?.source).toBe('RULE_BASED');
+
+    const element = fixture.nativeElement as HTMLElement;
+    const text = element.textContent ?? '';
+    expect(text).toContain('Weakness radar');
+    expect(text).toContain('Conversational coach');
+    expect(text).toContain('Brilliant moves');
+    expect(text).toContain('Worst game by average CPL');
+    expect(element.querySelector('app-radar-chart')).toBeTruthy();
+  });
+
+  it('requests the selected day and keeps the date in sync', async () => {
+    await createComponent();
+    flushInitialLoad();
+
+    component.onDateChange('2025-12-31');
+
+    http
+      .expectOne(
+        (request) =>
+          request.url === '/api/coach/insights' &&
+          request.params.get('date') === '2025-12-31',
+      )
+      .flush({ ...insightsResponse, date: '2025-12-31' });
+    flushNarrative({ ...narrativeResponse, date: '2025-12-31' });
+
+    expect(component.selectedDate()).toBe('2025-12-31');
+    expect(component.insights()?.date).toBe('2025-12-31');
+  });
+
+  it('starts a practice game and plays a move by clicking squares', async () => {
+    await createComponent();
+    flushInitialLoad();
+    component.setTab('practice');
+
+    component.startPractice();
+    http
+      .expectOne({ method: 'POST', url: '/api/coach/practice/games' })
+      .flush(startedGame);
+    expect(component.practice()?.id).toBe('game-1');
+
+    component.onSquareClick('e2');
+    expect(component.selectedSquare()).toBe('e2');
+    expect(component.legalTargets()).toContain('e4');
+
+    component.onSquareClick('e4');
+    http
+      .expectOne({
+        method: 'POST',
+        url: '/api/coach/practice/games/game-1/moves',
+      })
+      .flush(playedGame);
+
+    expect(component.selectedSquare()).toBeNull();
+    expect(component.practice()?.moves.length).toBe(2);
+    expect(component.feedbackMove()?.classification).toBe('GOOD');
+    expect(component.practiceMoveRows().map((row) => row.san)).toEqual(['e4', 'e5']);
+  });
+
+  it('resigns the practice game and stops accepting moves', async () => {
+    await createComponent();
+    flushInitialLoad();
+
+    component.startPractice();
+    http
+      .expectOne({ method: 'POST', url: '/api/coach/practice/games' })
+      .flush(startedGame);
+
+    component.resignPractice();
+    http
+      .expectOne({
+        method: 'POST',
+        url: '/api/coach/practice/games/game-1/resign',
+      })
+      .flush({
+        ...startedGame,
+        status: 'RESIGNED',
+        result: 'BLACK_WINS',
+        message: 'You resigned.',
+      });
+
+    expect(component.practice()?.status).toBe('RESIGNED');
+    expect(component.practiceStatus()).toBe('You resigned');
+    expect(component.practiceInteractive()).toBe(false);
+  });
+
+  it('shows the server message when a practice move is rejected', async () => {
+    await createComponent();
+    flushInitialLoad();
+
+    component.startPractice();
+    http
+      .expectOne({ method: 'POST', url: '/api/coach/practice/games' })
+      .flush(startedGame);
+
+    component.onSquareClick('e2');
+    component.onSquareClick('e4');
+    http
+      .expectOne({
+        method: 'POST',
+        url: '/api/coach/practice/games/game-1/moves',
+      })
+      .flush(
+        { status: 400, code: 'INVALID_REQUEST', message: 'Illegal move' },
+        { status: 400, statusText: 'Bad Request' },
+      );
+
+    expect(component.practiceError()).toBeTruthy();
+    expect(component.practiceBusy()).toBe(false);
+  });
+});

@@ -32,3 +32,5 @@ Thumbs.db
 
 # Other
 examples/calibration/
+# Coach dataset
+data/coach/

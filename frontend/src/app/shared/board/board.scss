@@ -15,6 +15,10 @@
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
   user-select: none;
   touch-action: manipulation;
+
+  &.interactive .square {
+    cursor: pointer;
+  }
 }
 
 .square {
@@ -34,6 +38,41 @@
   // Tint the from/to squares of the move that led here, like Chess.com.
   &.last-move {
     box-shadow: inset 0 0 0 9999px rgba(255, 213, 0, 0.34);
+  }
+
+  // Classification tint overrides the neutral last-move colour.
+  &[data-move-class='BRILLIANT'] {
+    box-shadow: inset 0 0 0 9999px rgba(38, 194, 163, 0.5);
+  }
+  &[data-move-class='BEST'],
+  &[data-move-class='EXCELLENT'] {
+    box-shadow: inset 0 0 0 9999px rgba(129, 182, 76, 0.45);
+  }
+  &[data-move-class='GOOD'] {
+    box-shadow: inset 0 0 0 9999px rgba(150, 175, 139, 0.4);
+  }
+  &[data-move-class='INACCURACY'] {
+    box-shadow: inset 0 0 0 9999px rgba(247, 198, 49, 0.5);
+  }
+  &[data-move-class='MISTAKE'] {
+    box-shadow: inset 0 0 0 9999px rgba(255, 164, 89, 0.5);
+  }
+  &[data-move-class='BLUNDER'] {
+    box-shadow: inset 0 0 0 9999px rgba(250, 65, 45, 0.5);
+  }
+
+  &.selected {
+    box-shadow: inset 0 0 0 3px var(--accent, #81b64c);
+  }
+
+  &.legal-target::after {
+    content: '';
+    position: absolute;
+    width: 28%;
+    height: 28%;
+    border-radius: 50%;
+    background: rgba(20, 20, 20, 0.35);
+    pointer-events: none;
   }
 
   // Red halo behind a king in check.

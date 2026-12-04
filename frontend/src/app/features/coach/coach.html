@@ -1,0 +1,492 @@
+<div class="coach-container">
+  <header class="coach-header">
+    <div>
+      <h1>Coach</h1>
+      <p class="subtitle">
+        Mistake hotspots from your two Chess.com accounts, plus live feedback in unrated practice.
+      </p>
+    </div>
+    <nav class="coach-tabs" role="tablist" aria-label="Coach sections">
+      <button
+        type="button"
+        role="tab"
+        [class.active]="tab() === 'insights'"
+        [attr.aria-selected]="tab() === 'insights'"
+        (click)="setTab('insights')"
+      >
+        Insights
+      </button>
+      <button
+        type="button"
+        role="tab"
+        [class.active]="tab() === 'practice'"
+        [attr.aria-selected]="tab() === 'practice'"
+        (click)="setTab('practice')"
+      >
+        Practice
+      </button>
+    </nav>
+  </header>
+
+  @if (error()) {
+    <div class="alert error" role="alert">{{ error() }}</div>
+  }
+
+  @if (accounts(); as accountState) {
+    @if (!accountState.configured) {
+      <section class="setup-card">
+        <h2>Configure your two accounts</h2>
+        <p>
+          The coach only analyses the accounts you name. Add them to <code>.env</code> and restart the
+          backend:
+        </p>
+        <pre>COACH_ACCOUNTS=your_account_one,your_account_two</pre>
+        <p class="muted">
+          Nothing is accepted from the browser, so the coach cannot be pointed at another player's
+          history. The dataset is stored as JSON under <code>data/coach/</code>.
+        </p>
+      </section>
+    }
+  }
+
+  @if (tab() === 'insights' && configured()) {
+    <section class="accounts-strip" aria-label="Coach accounts">
+      @for (account of configuredAccounts(); track account.username) {
+        <div class="account-card">
+          <span class="account-name">{{ account.username }}</span>
+          <span class="account-meta">
+            {{ account.games }} game{{ account.games === 1 ? '' : 's' }} ·
+            {{ account.flaggedMoves }} mistake{{ account.flaggedMoves === 1 ? '' : 's' }}
+          </span>
+        </div>
+      }
+
+      <div class="refresh-box">
+        <button type="button" class="btn-primary" (click)="refresh()" [disabled]="refreshing()">
+          {{ refreshing() ? 'Importing…' : 'Refresh games' }}
+        </button>
+        @if (refreshStatus(); as status) {
+          <div class="refresh-status" role="status" aria-live="polite">
+            @if (status.message) {
+              <span>{{ status.message }}</span>
+            }
+            @if (status.state === 'RUNNING') {
+              <div class="progress" [attr.aria-valuenow]="refreshPercent()">
+                <span [style.width.%]="refreshPercent()"></span>
+              </div>
+              <span class="muted">{{ status.completed }} / {{ status.total }}</span>
+            }
+            @if (status.state === 'FAILED') {
+              <span class="error-text">Refresh failed. Check the accounts and try again.</span>
+            }
+          </div>
+        }
+      </div>
+    </section>
+
+    <section class="filters" aria-label="Report filters">
+      <label>
+        Day
+        <input
+          type="date"
+          [ngModel]="displayDate()"
+          (ngModelChange)="onDateChange($event)"
+        />
+      </label>
+      <button type="button" class="btn-secondary" (click)="previousDay()">Previous day</button>
+      <label>
+        Opponent rating from
+        <input
+          type="number"
+          min="0"
+          max="3500"
+          placeholder="e.g. 1000"
+          [ngModel]="minRating()"
+          (ngModelChange)="minRating.set($event)"
+        />
+      </label>
+      <label>
+        to
+        <input
+          type="number"
+          min="0"
+          max="3500"
+          placeholder="e.g. 1600"
+          [ngModel]="maxRating()"
+          (ngModelChange)="maxRating.set($event)"
+        />
+      </label>
+      <button type="button" class="btn-secondary" (click)="applyRatingFilter()">Apply</button>
+      <button type="button" class="btn-ghost" (click)="clearRatingFilter()">Clear</button>
+      <span class="muted">
+        Defaults to yesterday in your configured coach time zone. Rating filters apply to the
+        opponent you played.
+      </span>
+    </section>
+
+    @if (loading()) {
+      <div class="state-card" role="status">
+        <div class="spinner" aria-hidden="true"></div>
+        <p>Loading insights…</p>
+      </div>
+    } @else if (insights(); as data) {
+      @if (data.games === 0) {
+        <section class="empty-state">
+          <h2>No games on {{ data.date }}</h2>
+          <p>
+            Press <strong>Refresh games</strong> to import and analyse yesterday's games. The
+            first run takes a few minutes because every position is reviewed with Stockfish.
+            You can also pick another day above.
+          </p>
+        </section>
+      } @else {
+        <section class="summary-grid" aria-label="Summary">
+          <div class="summary-card">
+            <span class="summary-value">{{ data.games }}</span>
+            <span class="summary-label">Games on {{ data.date }}</span>
+          </div>
+          <div class="summary-card">
+            <span class="summary-value">{{ data.flaggedMoves }}</span>
+            <span class="summary-label">Mistakes + blunders</span>
+          </div>
+          @if (data.daily; as daily) {
+            <div class="summary-card accent">
+              <span class="summary-value">{{ daily.brilliantMoves }}</span>
+              <span class="summary-label">Brilliant moves</span>
+            </div>
+            <div class="summary-card">
+              <span class="summary-value">{{ daily.averageCentipawnLoss ?? '—' }}</span>
+              <span class="summary-label">Average CPL</span>
+            </div>
+          }
+          <div class="summary-card">
+            <span class="summary-value">{{ data.accounts.length }}</span>
+            <span class="summary-label">Accounts</span>
+          </div>
+          <div class="summary-card">
+            <span class="summary-value">{{ data.openings.length }}</span>
+            <span class="summary-label">Openings with mistakes</span>
+          </div>
+        </section>
+
+        <div class="insights-grid">
+          <section class="insight-panel wide radar-panel">
+            <div class="panel-head">
+              <div>
+                <h2>Weakness radar</h2>
+                <p class="muted">Share of flagged moves across the seven training axes.</p>
+              </div>
+              @if (focus(); as weakest) {
+                <span class="focus-pill">
+                  Focus: {{ weakest.label }} · {{ weakest.value }}%
+                </span>
+              }
+            </div>
+            <div class="radar-layout">
+              <app-radar-chart [metrics]="data.radar"></app-radar-chart>
+
+              @if (data.daily; as daily) {
+                @if (daily.worstGame; as worst) {
+                  <div class="worst-game-card">
+                    <p class="card-kicker">Worst game by average CPL</p>
+                    <h3>{{ worst.averageCentipawnLoss }} CPL · {{ worst.blunders }} blunder{{ worst.blunders === 1 ? '' : 's' }}</h3>
+                    <p class="muted">
+                      vs {{ worst.opponent || 'opponent' }}
+                      ({{ worst.opponentRating ?? 'unrated' }}) as
+                      {{ worst.color === 'WHITE' ? 'White' : 'Black' }} ·
+                      {{ worst.moveCount }} moves.
+                    </p>
+                    @if (worst.url) {
+                      <a
+                        class="btn-ghost"
+                        [href]="worst.url"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Open on Chess.com
+                      </a>
+                    }
+                  </div>
+                }
+              }
+            </div>
+          </section>
+
+          <section class="insight-panel wide narrative-panel" aria-live="polite">
+            <div class="panel-head">
+              <div>
+                <h2>Conversational coach</h2>
+                <p class="muted">
+                  Aggregate stats only. The local model can be offline; the rule-based plan is
+                  always available.
+                </p>
+              </div>
+              <button
+                type="button"
+                class="btn-ghost"
+                (click)="loadNarrative()"
+                [disabled]="narrativeLoading()"
+              >
+                {{ narrativeLoading() ? 'Thinking…' : 'New tip' }}
+              </button>
+            </div>
+
+            @if (narrativeError()) {
+              <p class="error-text">{{ narrativeError() }}</p>
+            }
+
+            @if (narrativeLoading() && !narrative()) {
+              <p class="muted">Building your plan…</p>
+            }
+
+            @if (narrative(); as tip) {
+              <div class="narrative-head">
+                <span class="source-badge" [class.ai]="tip.source === 'AI'">
+                  {{ tip.source === 'AI' ? 'Local AI' : 'Rule-based' }}
+                </span>
+                <h3>{{ tip.headline }}</h3>
+              </div>
+              <p class="narrative-text">{{ tip.narrative }}</p>
+              @if (tip.drills.length > 0) {
+                <div class="drills">
+                  <h4>Training drills</h4>
+                  <ol>
+                    @for (drill of tip.drills; track drill) {
+                      <li>{{ drill }}</li>
+                    }
+                  </ol>
+                </div>
+              }
+            }
+          </section>
+
+          <section class="insight-panel wide">
+            <h2>Openings that hurt you</h2>
+            @if (data.openings.length === 0) {
+              <p class="muted">No flagged moves in this range.</p>
+            }
+            @for (opening of data.openings; track opening.eco + opening.name) {
+              <div class="insight-row">
+                <div class="row-head">
+                  <span>{{ opening.eco }} · {{ opening.name }}</span>
+                  <span class="count">{{ opening.count }}</span>
+                </div>
+                <div class="bar">
+                  <span [style.width]="barWidth(opening.count, maxOpening())"></span>
+                </div>
+                @if (opening.examples.length > 0) {
+                  <div class="examples">{{ opening.examples.join(' · ') }}</div>
+                }
+              </div>
+            }
+          </section>
+
+          <section class="insight-panel">
+            <h2>When mistakes happen</h2>
+            @for (bucket of data.moveNumbers; track bucket.key) {
+              <div class="insight-row compact">
+                <div class="row-head">
+                  <span>{{ bucket.label }}</span>
+                  <span class="count">{{ bucket.count }}</span>
+                </div>
+                <div class="bar">
+                  <span [style.width]="barWidth(bucket.count, maxMoveNumber())"></span>
+                </div>
+              </div>
+            }
+          </section>
+
+          <section class="insight-panel">
+            <h2>Game phase and colour</h2>
+            <div class="phase-grid">
+              @for (phase of data.phases; track phase.phase) {
+                <div class="phase-card">
+                  <h3>{{ phase.label }}</h3>
+                  <div class="phase-counts">
+                    <span>White <strong>{{ phase.white }}</strong></span>
+                    <span>Black <strong>{{ phase.black }}</strong></span>
+                  </div>
+                  <div class="dual-bar">
+                    <span class="white" [style.width]="barWidth(phase.white, maxPhase())"></span>
+                    <span class="black" [style.width]="barWidth(phase.black, maxPhase())"></span>
+                  </div>
+                </div>
+              }
+            </div>
+          </section>
+
+          <section class="insight-panel">
+            <h2>Pieces that go wrong</h2>
+            @if (data.pieces.length === 0) {
+              <p class="muted">No flagged moves in this range.</p>
+            }
+            <div class="chips">
+              @for (piece of data.pieces; track piece.key) {
+                <span class="chip">
+                  {{ piece.label }}
+                  <strong>{{ piece.count }}</strong>
+                </span>
+              }
+            </div>
+          </section>
+
+          <section class="insight-panel">
+            <h2>Recurring patterns</h2>
+            @if (data.patterns.length === 0) {
+              <p class="muted">No patterns detected in this range.</p>
+            }
+            @for (pattern of data.patterns; track pattern.key) {
+              <div class="insight-row compact">
+                <div class="row-head">
+                  <span>{{ pattern.label }}</span>
+                  <span class="count">{{ pattern.count }}</span>
+                </div>
+                <div class="bar danger">
+                  <span [style.width]="barWidth(pattern.count, maxPattern())"></span>
+                </div>
+              </div>
+            }
+          </section>
+
+          <section class="insight-panel wide">
+            <h2>Where the piece ends up</h2>
+            <p class="muted">Destination square of each mistake or blunder.</p>
+            <div class="heatmap" role="img" aria-label="Mistake destination square heatmap">
+              @for (row of heatmapRows(); track row[0].key) {
+                @for (cell of row; track cell.key) {
+                  <div
+                    class="heat-cell"
+                    [style.background]="heatColor(cell.level)"
+                    [attr.title]="cell.key + ': ' + cell.count"
+                  >
+                    <span class="heat-count">{{ cell.count || '' }}</span>
+                    <span class="heat-coord">{{ cell.key }}</span>
+                  </div>
+                }
+              }
+            </div>
+          </section>
+        </div>
+
+        @if (data.generatedAt) {
+          <p class="muted generated">Dataset updated {{ data.generatedAt }}.</p>
+        }
+      }
+    }
+  }
+
+  @if (tab() === 'practice') {
+    <section class="practice-settings" aria-label="Practice settings">
+      <label>
+        Opponent rating
+        <select [ngModel]="practiceRating()" (ngModelChange)="practiceRating.set($event)">
+          @for (rating of [600, 800, 1000, 1200, 1500, 1800, 2100, 2400]; track rating) {
+            <option [ngValue]="rating">{{ rating }}</option>
+          }
+        </select>
+      </label>
+
+      <div class="color-toggle" role="group" aria-label="Play as">
+        <button
+          type="button"
+          [class.active]="practiceColor() === 'white'"
+          (click)="practiceColor.set('white')"
+        >
+          White
+        </button>
+        <button
+          type="button"
+          [class.active]="practiceColor() === 'black'"
+          (click)="practiceColor.set('black')"
+        >
+          Black
+        </button>
+      </div>
+
+      <button type="button" class="btn-primary" (click)="startPractice()" [disabled]="practiceBusy()">
+        New practice game
+      </button>
+      <p class="hint">
+        Unrated practice only. Strength is approximate: lower ratings use a shallower engine search.
+        The coach reviews each of your moves live.
+      </p>
+    </section>
+
+    @if (practiceError()) {
+      <div class="alert error" role="alert">{{ practiceError() }}</div>
+    }
+
+    @if (practice(); as game) {
+      <div class="practice-layout">
+        <div class="practice-board-column">
+          <app-board
+            [fen]="game.fen"
+            [orientation]="practiceOrientation()"
+            [interactive]="practiceInteractive()"
+            [lastMove]="practiceLastMove()"
+            [lastMoveClass]="practiceLastClass()"
+            [selectedSquare]="selectedSquare()"
+            [legalTargets]="legalTargets()"
+            (squareClick)="onSquareClick($event)"
+          ></app-board>
+
+          <div class="practice-meta">
+            <span class="turn-pill" [class.active]="practiceInteractive()">{{ practiceStatus() }}</span>
+            <span class="muted">
+              You are {{ game.playerColor === 'WHITE' ? 'White' : 'Black' }} · engine {{ game.rating }}
+            </span>
+            @if (game.status === 'ACTIVE') {
+              <button type="button" class="btn-ghost" (click)="resignPractice()" [disabled]="practiceBusy()">
+                Resign
+              </button>
+            }
+          </div>
+        </div>
+
+        <aside class="practice-side">
+          <section class="feedback-panel" aria-live="polite">
+            <h2>Coach feedback</h2>
+            @if (feedbackMove(); as feedback) {
+              <div class="feedback" [attr.data-class]="feedback.classification">
+                @if (feedback.classification) {
+                  <span class="badge large" [attr.data-class]="feedback.classification">
+                    {{ feedback.classification }}
+                  </span>
+                }
+                <p>{{ feedback.comment }}</p>
+              </div>
+            } @else {
+              <p class="muted">Make a move to get live coach feedback.</p>
+            }
+          </section>
+
+          <section class="practice-moves">
+            <h2>Moves</h2>
+            <div class="move-list">
+              @for (move of practiceMoveRows(); track move.ply) {
+                <div class="practice-move" [attr.data-class]="move.classification">
+                  <span class="practice-move-label">{{ move.label }}</span>
+                  @if (move.classification) {
+                    <span class="badge" [attr.data-class]="move.classification">
+                      {{ move.classification }}
+                    </span>
+                  }
+                </div>
+              } @empty {
+                <p class="muted">No moves yet.</p>
+              }
+            </div>
+          </section>
+        </aside>
+      </div>
+    } @else {
+      <section class="empty-state">
+        <h2>Play against a rating</h2>
+        <p>
+          Choose an approximate opponent rating and colour. The game is unrated and runs locally;
+          the coach evaluates your moves as you play.
+        </p>
+      </section>
+    }
+  }
+</div>

@@ -16,6 +16,12 @@ integrates sacrifice/Brilliant evidence. SEE and bounded retained-offer proofs
 provide tactical evidence; common-root validation keeps Brilliant decisions
 separate from ordinary independent evaluations. Statistics aggregate by side.
 `ChessComService` is a fixed-host bounded upstream adapter, not an arbitrary URL proxy.
+`CoachAccountService` fixes the two allowed accounts; `CoachIngestionService`
+imports and analyses their previous-day games; `CoachStore` persists the compact
+JSON dataset; `CoachInsightsService` builds the daily report and weakness radar;
+`CoachNarrativeService` wraps a local Dream/Ollama-style model behind
+`CoachAiClient` with a deterministic rule-based fallback; and
+`PracticeGameService` runs unrated engine games with live classifications.
 
 ## Endpoints
 
@@ -24,12 +30,22 @@ separate from ordinary independent evaluations. Statistics aggregate by side.
 | GET `/api/coach/status` | `{application,status,engine,version}`; `engine` is `CONFIGURED` only when the configured Stockfish binary resolves, **not** operational readiness |
 | GET `/api/players/{username}` | `{username,title,url}` (nullable Chess.com fields) |
 | GET `/api/players/{username}/archives` | `{archives: string[]}` |
-| GET `/api/players/{username}/games/{year}/{month}` | `{games: [{url,pgn,time_class,white,black}]}`; side is `{username,rating,result}` |
+| GET `/api/players/{username}/games/{year}/{month}` | `{games: [{url,pgn,time_class,end_time,white,black}]}`; side is `{username,rating,result}` |
 | POST `/api/reviews/analyze` | 200 `GameAnalysisResponse` below; waits for complete review |
 | POST `/api/reviews/jobs` | 202 job snapshot plus `Location` header |
 | GET `/api/reviews/jobs/{id}` | 200 job snapshot; owner only |
 | GET `/api/reviews/jobs/{id}/result` | 200 unwrapped `GameAnalysisResponse`; owner only |
 | DELETE `/api/reviews/jobs/{id}` | 200 snapshot; owner-only idempotent cancellation |
+| GET `/api/coach/accounts` | configured accounts, per-account game/flag counts and refresh snapshot |
+| POST `/api/coach/refresh` | 202 refresh snapshot; starts the background import |
+| GET `/api/coach/refresh` | current refresh snapshot |
+| GET `/api/coach/insights?minRating=&maxRating=&date=` | daily report, radar and mistake hotspots; `date` defaults to the previous day |
+| GET `/api/coach/narrative?minRating=&maxRating=&date=` | short coaching note plus drills; `source` is `AI` or `RULE_BASED` |
+| POST `/api/coach/practice/games` | 201 practice game for `{rating,color}` |
+| GET `/api/coach/practice/games/{id}` | current practice position and move list |
+| POST `/api/coach/practice/games/{id}/moves` | play `{uci}`; returns your verdict and the engine reply |
+| POST `/api/coach/practice/games/{id}/resign` | resign an active practice game |
+| DELETE `/api/coach/practice/games/{id}` | validate a practice game; records expire in memory |
 | GET `/actuator/health/liveness` | anonymous status-only health |
 | GET `/actuator/health/readiness` | anonymous status-only health; 503 when DOWN |
 | GET `/actuator/health`, `/actuator/metrics`, `/actuator/metrics/{name}` | OPS only |
@@ -42,6 +58,41 @@ response that exceeds the configured upstream byte/time budget returns 502
 generic 503. Player endpoint errors use the same `{status,code,message}` envelope
 as reviews (`INVALID_REQUEST`, `PLAYER_NOT_FOUND`, `UPSTREAM_UNAVAILABLE`,
 `UPSTREAM_RESPONSE_TOO_LARGE`, `INTERNAL_ERROR`).
+
+Coach endpoints analyse only the accounts named by `COACH_ACCOUNTS` (at most
+two, from the environment), persist their flagged moves as JSON, and offer
+unrated practice games with live move feedback. A refresh imports the **previous
+day** in `COACH_TIME_ZONE`. Refresh is asynchronous: keep polling
+`GET /api/coach/refresh` while `state` is `RUNNING`, then reload accounts and
+insights. Practice moves are UCI, for example `{ "uci": "e2e4" }`. Coach
+errors use `INVALID_REQUEST` (400), `NOT_FOUND` (404), `COACH_NOT_READY` (409)
+and `COACH_UNAVAILABLE` (503). See [coach](coach.md) for configuration, limits
+and the persisted schema.
+
+The insights response adds `date`, `daily` and `radar` to the existing hotspot
+buckets:
+
+```text
+CoachInsightsResponse {
+  accounts: string[], generatedAt: string, date: string,
+  games: integer, flaggedMoves: integer, minRating: integer|null, maxRating: integer|null,
+  daily: {
+    date: string, games: integer, mistakes: integer, blunders: integer,
+    brilliantMoves: integer, averageCentipawnLoss: number|null,
+    worstGame: {url,account,color,opponent,opponentRating,result,playedAt,
+                moveCount,blunders,averageCentipawnLoss}|null
+  },
+  radar: [{key,label,count,value}],          // 7 axes, value is 0-100
+  openings: CoachOpeningInsight[], moveNumbers: CoachCount[], phases: CoachPhaseInsight[],
+  pieces: CoachCount[], squares: CoachCount[], patterns: CoachCount[]
+}
+```
+
+`GET /api/coach/narrative` returns
+`{date,source,headline,narrative,drills,generatedAt}`. It always returns a
+rule-based result; `source` becomes `AI` only when the optional local model is
+enabled and answers. The prompt contains aggregate statistics only — no
+usernames, opponent names, URLs or PGN.
 
 Both review POSTs accept `{ "pgn": "[Result \"*\"]\n\n1. e4 e5 *", "depth": 8 }`.
 `pgn` must be a nonblank string, at most 10,000 characters. `depth` is an optional

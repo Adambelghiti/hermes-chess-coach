@@ -141,7 +141,7 @@
 
       <div class="analysis-workspace">
         <div class="board-column">
-          <app-board [fen]="currentFen()" [lastMove]="lastMoveUci()"></app-board>
+          <app-board [fen]="currentFen()" [lastMove]="lastMoveUci()" [lastMoveClass]="selectedMove()?.analysis?.classification ?? null"></app-board>
 
           <nav class="board-nav" aria-label="Move navigation">
             <button
@@ -288,6 +288,7 @@
                     type="button"
                     class="move-cell"
                     [class.active]="currentPly() === row.white.move.ply"
+                    [attr.data-class]="row.white.analysis?.classification ?? null"
                     [attr.aria-current]="currentPly() === row.white.move.ply ? 'step' : null"
                     (click)="jumpToMove(row.white.move.ply)"
                   >
@@ -307,6 +308,7 @@
                     type="button"
                     class="move-cell"
                     [class.active]="currentPly() === row.black.move.ply"
+                    [attr.data-class]="row.black.analysis?.classification ?? null"
                     [attr.aria-current]="currentPly() === row.black.move.ply ? 'step' : null"
                     (click)="jumpToMove(row.black.move.ply)"
                   >

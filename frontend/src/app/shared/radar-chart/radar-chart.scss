@@ -1,0 +1,67 @@
+:host {
+  display: block;
+}
+
+.radar {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+svg {
+  width: 100%;
+  max-width: 360px;
+  height: auto;
+  overflow: visible;
+}
+
+.grid polygon {
+  fill: rgba(255, 255, 255, 0.018);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.spokes line {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.data {
+  fill: rgba(129, 182, 76, 0.24);
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 8px rgba(129, 182, 76, 0.25));
+}
+
+.dots circle {
+  fill: var(--accent-hover);
+  stroke: #16210c;
+  stroke-width: 1;
+}
+
+.labels text {
+  fill: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.labels .value {
+  fill: var(--accent-hover);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+figcaption {
+  max-width: 340px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+
+  strong {
+    color: var(--text);
+  }
+}

@@ -183,3 +183,151 @@
     font-size: 0.8rem;
   }
 }
+
+.daily-debrief {
+  margin-top: 1.5rem;
+  padding: 1.35rem;
+  background:
+    radial-gradient(circle at 88% 4%, rgba(205, 127, 50, 0.12), transparent 34%),
+    var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.debrief-head {
+  margin-bottom: 0.9rem;
+
+  h2 {
+    margin: 0;
+    font-size: 1.25rem;
+  }
+}
+
+.daily-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 0.65rem;
+  margin-bottom: 1rem;
+}
+
+.daily-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+  padding: 0.8rem 0.9rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+
+  span {
+    font-size: 1.55rem;
+    font-weight: 800;
+    line-height: 1.05;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  small {
+    color: var(--text-muted);
+    font-size: 0.76rem;
+  }
+
+  &.accent span {
+    color: var(--accent-hover);
+  }
+
+  &.warning span {
+    color: var(--warning);
+  }
+
+  &.danger span {
+    color: var(--danger);
+  }
+}
+
+.daily-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(240px, 0.9fr);
+  gap: 1rem;
+  align-items: stretch;
+
+  @media (max-width: 800px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.radar-panel,
+.focus-card {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.radar-panel {
+  padding: 0.9rem 1rem 0.6rem;
+
+  .panel-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.25rem;
+
+    h3 {
+      margin: 0;
+      font-size: 0.95rem;
+    }
+
+    .muted {
+      font-size: 0.74rem;
+    }
+  }
+}
+
+.daily-side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.focus-card {
+  padding: 0.9rem 1rem;
+
+  h3 {
+    margin: 0.1rem 0 0.35rem;
+    font-size: 1rem;
+  }
+
+  .muted {
+    margin: 0 0 0.65rem;
+    font-size: 0.82rem;
+  }
+
+  .btn-ghost,
+  .btn-secondary {
+    padding: 0.35rem 0.7rem;
+    font-size: 0.8rem;
+  }
+}
+
+.card-kicker {
+  margin: 0;
+  color: var(--bronze);
+  font-size: 0.67rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.empty-debrief {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+
+  p {
+    margin: 0;
+    color: var(--text-muted);
+  }
+}

@@ -409,6 +409,33 @@
     box-shadow: inset 3px 0 0 var(--accent);
   }
 
+  // Colour the whole row so mistakes stand out without reading every badge.
+  &[data-class='BRILLIANT'] {
+    box-shadow: inset 3px 0 0 #26c2a3;
+    background: rgba(38, 194, 163, 0.1);
+  }
+  &[data-class='BEST'],
+  &[data-class='EXCELLENT'] {
+    box-shadow: inset 3px 0 0 #81b64c;
+    background: rgba(129, 182, 76, 0.08);
+  }
+  &[data-class='GOOD'] {
+    box-shadow: inset 3px 0 0 #96af8b;
+    background: rgba(150, 175, 139, 0.07);
+  }
+  &[data-class='INACCURACY'] {
+    box-shadow: inset 3px 0 0 #f7c631;
+    background: rgba(247, 198, 49, 0.12);
+  }
+  &[data-class='MISTAKE'] {
+    box-shadow: inset 3px 0 0 #ffa459;
+    background: rgba(255, 164, 89, 0.14);
+  }
+  &[data-class='BLUNDER'] {
+    box-shadow: inset 3px 0 0 #fa412d;
+    background: rgba(250, 65, 45, 0.16);
+  }
+
   &.empty {
     color: var(--text-muted);
     cursor: default;

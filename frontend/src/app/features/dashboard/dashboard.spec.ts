@@ -1,9 +1,52 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { of } from 'rxjs';
 
 import { DashboardComponent } from './dashboard';
 import { SessionStore } from '../../state/session.store';
 import { RecentAnalysesStore } from '../../state/recent-analyses.store';
+import { CoachApiService } from '../../api/coach-api.service';
+import { CoachInsights } from '../../api/api.types';
+
+const coachInsights: CoachInsights = {
+  accounts: ['alice'],
+  generatedAt: '2026-01-02T00:00:00Z',
+  date: '2026-01-01',
+  games: 1,
+  flaggedMoves: 2,
+  minRating: null,
+  maxRating: null,
+  daily: {
+    date: '2026-01-01',
+    games: 1,
+    mistakes: 1,
+    blunders: 1,
+    brilliantMoves: 2,
+    averageCentipawnLoss: 55,
+    worstGame: {
+      url: 'https://www.chess.com/game/live/1',
+      account: 'alice',
+      color: 'WHITE',
+      opponent: 'bob',
+      opponentRating: 1500,
+      result: 'win',
+      playedAt: '2026-01-01T10:00:00Z',
+      moveCount: 30,
+      blunders: 1,
+      averageCentipawnLoss: 55,
+    },
+  },
+  radar: [
+    { key: 'TACTICS', label: 'Tactics', count: 2, value: 100 },
+    { key: 'OPENING', label: 'Opening', count: 0, value: 0 },
+  ],
+  openings: [],
+  moveNumbers: [],
+  phases: [],
+  pieces: [],
+  squares: [],
+  patterns: [],
+};
 
 describe('Dashboard', () => {
   let component: DashboardComponent;
@@ -17,7 +60,10 @@ describe('Dashboard', () => {
 
     await TestBed.configureTestingModule({
       imports: [DashboardComponent],
-      providers: [provideRouter([])],
+      providers: [
+        provideRouter([]),
+        { provide: CoachApiService, useValue: { getCoachInsights: () => of(coachInsights) } },
+      ],
     }).compileComponents();
 
     session = TestBed.inject(SessionStore);
@@ -71,5 +117,17 @@ describe('Dashboard', () => {
       'a[href="/review/job-42"]',
     );
     expect(link).toBeTruthy();
+  });
+
+  it('shows the daily debrief, worst game and weakness radar', () => {
+    fixture.detectChanges();
+
+    const element = fixture.nativeElement as HTMLElement;
+    const text = element.textContent ?? '';
+    expect(text).toContain('Weakness radar');
+    expect(text).toContain('Brilliants');
+    expect(text).toContain('Worst game by CPL');
+    expect(text).toContain('55 CPL');
+    expect(element.querySelector('app-radar-chart')).toBeTruthy();
   });
 });

@@ -1,4 +1,4 @@
-import { Component, input, computed } from '@angular/core';
+import { Component, input, computed, output } from '@angular/core';
 import { Chess } from 'chess.js';
 
 export interface BoardSquare {
@@ -7,6 +7,7 @@ export interface BoardSquare {
   light: boolean;
   isLastMove: boolean;
   isCheck: boolean;
+  moveClass: string | null;
   fileLabel: string | null;
   rankLabel: string | null;
 }
@@ -28,7 +29,15 @@ export class BoardComponent {
   fen = input<string>('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
   /** UCI of the move that led to this position, used for the last-move highlight. */
   lastMove = input<string | null>(null);
+  /** Classification of that move, used to tint its from/to squares. */
+  lastMoveClass = input<string | null>(null);
   orientation = input<'white' | 'black'>('white');
+
+  /** Practice mode: accept clicks and show the selected square / legal targets. */
+  interactive = input(false);
+  selectedSquare = input<string | null>(null);
+  legalTargets = input<string[]>([]);
+  squareClick = output<string>();
 
   board = computed(() => {
     const positionPart = this.fen().split(' ')[0];
@@ -78,6 +87,7 @@ export class BoardComponent {
     const last = this.lastMove();
     const from = last?.slice(0, 2) ?? null;
     const to = last?.slice(2, 4) ?? null;
+    const classification = this.lastMoveClass();
     const check = this.checkSquare();
     const result: BoardSquare[] = [];
 
@@ -93,6 +103,7 @@ export class BoardComponent {
           light: (row + col) % 2 === 0,
           isLastMove: name === from || name === to,
           isCheck: name === check,
+          moveClass: (name === from || name === to) ? classification : null,
           fileLabel: displayRow === 7 ? FILES[col] : null,
           rankLabel: displayCol === 0 ? String(8 - row) : null,
         });

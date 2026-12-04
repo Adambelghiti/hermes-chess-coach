@@ -1,0 +1,55 @@
+<figure class="radar">
+  <svg viewBox="0 0 320 320" role="img" [attr.aria-label]="ariaLabel()">
+    <title>{{ ariaLabel() }}</title>
+
+    <g class="grid">
+      @for (ring of rings(); track $index) {
+        <polygon [attr.points]="ring" />
+      }
+    </g>
+
+    <g class="spokes">
+      @for (axis of axes(); track axis.key) {
+        <line x1="160" y1="160" [attr.x2]="axis.x" [attr.y2]="axis.y" />
+      }
+    </g>
+
+    <polygon class="data" [attr.points]="polygon()" />
+
+    <g class="dots">
+      @for (point of dataPoints(); track $index) {
+        <circle [attr.cx]="point.x" [attr.cy]="point.y" r="3.4" />
+      }
+    </g>
+
+    <g class="labels">
+      @for (axis of axes(); track axis.key) {
+        <text
+          [attr.x]="axis.labelX"
+          [attr.y]="axis.labelY"
+          [attr.text-anchor]="axis.anchor"
+          dominant-baseline="middle"
+        >
+          {{ axis.label }}
+        </text>
+        <text
+          class="value"
+          [attr.x]="axis.labelX"
+          [attr.y]="axis.labelY + 12"
+          [attr.text-anchor]="axis.anchor"
+          dominant-baseline="middle"
+        >
+          {{ axis.value }}%
+        </text>
+      }
+    </g>
+  </svg>
+
+  @if (topWeakness(); as top) {
+    <figcaption>
+      Biggest signal: <strong>{{ top.label }}</strong> · {{ top.value }}% of flagged moves
+    </figcaption>
+  } @else {
+    <figcaption>No flagged moves yet. Play or refresh to fill the radar.</figcaption>
+  }
+</figure>

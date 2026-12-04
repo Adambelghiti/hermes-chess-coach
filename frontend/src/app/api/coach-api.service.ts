@@ -1,12 +1,17 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpContext } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
+  CoachAccountsResponse,
+  CoachInsights,
+  CoachNarrative,
+  CoachRefreshStatus,
   CoachStatus,
   JobStatusResponse,
   PlayerArchives,
   PlayerGames,
   PlayerProfile,
+  PracticeGame,
   ReviewJobResponse,
   ReviewResult,
 } from './api.types';
@@ -70,6 +75,66 @@ export class CoachApiService {
   ): Observable<PlayerGames> {
     return this.http.get<PlayerGames>(
       `${this.baseUrl}/players/${encodeURIComponent(username)}/games/${year}/${month}`,
+    );
+  }
+
+  getCoachAccounts(): Observable<CoachAccountsResponse> {
+    return this.http.get<CoachAccountsResponse>(`${this.baseUrl}/coach/accounts`);
+  }
+
+  refreshCoach(): Observable<CoachRefreshStatus> {
+    return this.http.post<CoachRefreshStatus>(`${this.baseUrl}/coach/refresh`, {});
+  }
+
+  getCoachRefresh(): Observable<CoachRefreshStatus> {
+    return this.http.get<CoachRefreshStatus>(`${this.baseUrl}/coach/refresh`);
+  }
+
+  getCoachInsights(
+    minRating?: number | null,
+    maxRating?: number | null,
+    date?: string | null,
+  ): Observable<CoachInsights> {
+    let params = new HttpParams();
+    if (minRating != null) params = params.set('minRating', minRating);
+    if (maxRating != null) params = params.set('maxRating', maxRating);
+    if (date) params = params.set('date', date);
+    return this.http.get<CoachInsights>(`${this.baseUrl}/coach/insights`, { params });
+  }
+
+  getCoachNarrative(
+    minRating?: number | null,
+    maxRating?: number | null,
+    date?: string | null,
+  ): Observable<CoachNarrative> {
+    let params = new HttpParams();
+    if (minRating != null) params = params.set('minRating', minRating);
+    if (maxRating != null) params = params.set('maxRating', maxRating);
+    if (date) params = params.set('date', date);
+    return this.http.get<CoachNarrative>(`${this.baseUrl}/coach/narrative`, { params });
+  }
+
+  startPracticeGame(rating: number, color: 'white' | 'black'): Observable<PracticeGame> {
+    return this.http.post<PracticeGame>(`${this.baseUrl}/coach/practice/games`, { rating, color });
+  }
+
+  getPracticeGame(id: string): Observable<PracticeGame> {
+    return this.http.get<PracticeGame>(
+      `${this.baseUrl}/coach/practice/games/${encodeURIComponent(id)}`,
+    );
+  }
+
+  playPracticeMove(id: string, uci: string): Observable<PracticeGame> {
+    return this.http.post<PracticeGame>(
+      `${this.baseUrl}/coach/practice/games/${encodeURIComponent(id)}/moves`,
+      { uci },
+    );
+  }
+
+  resignPracticeGame(id: string): Observable<PracticeGame> {
+    return this.http.post<PracticeGame>(
+      `${this.baseUrl}/coach/practice/games/${encodeURIComponent(id)}/resign`,
+      {},
     );
   }
 }

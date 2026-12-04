@@ -141,3 +141,132 @@ export interface PlayerGame {
 export interface PlayerGames {
   games: PlayerGame[];
 }
+
+/* ------------------------------------------------------------------ */
+/* Coach accounts, insights and practice                               */
+/* ------------------------------------------------------------------ */
+
+export type CoachRefreshState = 'IDLE' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+
+export interface CoachRefreshStatus {
+  state: CoachRefreshState;
+  completed: number;
+  total: number;
+  message: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  accounts: string[];
+}
+
+export interface CoachAccountInfo {
+  username: string;
+  games: number;
+  flaggedMoves: number;
+}
+
+export interface CoachAccountsResponse {
+  configured: boolean;
+  accounts: CoachAccountInfo[];
+  refresh: CoachRefreshStatus;
+}
+
+export interface CoachCount {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface CoachOpeningInsight {
+  eco: string;
+  name: string;
+  count: number;
+  games: number;
+  examples: string[];
+}
+
+export interface CoachPhaseInsight {
+  phase: 'OPENING' | 'MIDDLEGAME' | 'ENDGAME' | string;
+  label: string;
+  white: number;
+  black: number;
+}
+
+export interface CoachWorstGame {
+  url: string | null;
+  account: string | null;
+  color: 'WHITE' | 'BLACK' | string | null;
+  opponent: string | null;
+  opponentRating: number | null;
+  result: string | null;
+  playedAt: string | null;
+  moveCount: number;
+  blunders: number;
+  averageCentipawnLoss: number;
+}
+
+export interface CoachDailySummary {
+  date: string;
+  games: number;
+  mistakes: number;
+  blunders: number;
+  brilliantMoves: number;
+  averageCentipawnLoss: number | null;
+  worstGame: CoachWorstGame | null;
+}
+
+export interface CoachRadarMetric {
+  key: string;
+  label: string;
+  count: number;
+  value: number;
+}
+
+export interface CoachNarrative {
+  date: string | null;
+  source: 'AI' | 'RULE_BASED' | string;
+  headline: string;
+  narrative: string;
+  drills: string[];
+  generatedAt: string | null;
+}
+
+export interface CoachInsights {
+  accounts: string[];
+  generatedAt: string | null;
+  date: string;
+  games: number;
+  flaggedMoves: number;
+  minRating: number | null;
+  maxRating: number | null;
+  daily: CoachDailySummary | null;
+  radar: CoachRadarMetric[];
+  openings: CoachOpeningInsight[];
+  moveNumbers: CoachCount[];
+  phases: CoachPhaseInsight[];
+  pieces: CoachCount[];
+  squares: CoachCount[];
+  patterns: CoachCount[];
+}
+
+export interface PracticePlayedMove {
+  ply: number;
+  moveNumber: number;
+  color: 'WHITE' | 'BLACK';
+  uci: string;
+  classification: MoveClassification | null;
+  centipawnLoss: number | null;
+  bestMove: string | null;
+  comment: string;
+}
+
+export interface PracticeGame {
+  id: string;
+  fen: string;
+  playerColor: 'WHITE' | 'BLACK';
+  turn: 'WHITE' | 'BLACK';
+  rating: number;
+  status: 'ACTIVE' | 'CHECKMATE' | 'DRAW' | 'RESIGNED';
+  result: 'WHITE_WINS' | 'BLACK_WINS' | 'DRAW' | null;
+  message: string | null;
+  moves: PracticePlayedMove[];
+}

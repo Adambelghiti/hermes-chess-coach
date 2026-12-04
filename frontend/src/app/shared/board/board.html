@@ -2,7 +2,8 @@
   <div
     class="chessboard"
     [class.flipped]="orientation() === 'black'"
-    role="img"
+    [class.interactive]="interactive()"
+    [attr.role]="interactive() ? 'grid' : 'img'"
     [attr.aria-label]="'Chess board, ' + (orientation() === 'black' ? 'Black' : 'White') + ' at the bottom'"
   >
     @for (square of squares(); track square.name) {
@@ -12,6 +13,14 @@
         [class.dark]="!square.light"
         [class.last-move]="square.isLastMove"
         [class.check]="square.isCheck"
+        [class.selected]="square.name === selectedSquare()"
+        [class.legal-target]="legalTargets().includes(square.name)"
+        [attr.data-move-class]="square.moveClass"
+        [attr.role]="interactive() ? 'button' : null"
+        [attr.tabindex]="interactive() ? 0 : null"
+        (click)="interactive() && squareClick.emit(square.name)"
+        (keydown.enter)="interactive() && squareClick.emit(square.name)"
+        (keydown.space)="interactive() && squareClick.emit(square.name); $event.preventDefault()"
       >
         @if (square.piece) {
           <img
