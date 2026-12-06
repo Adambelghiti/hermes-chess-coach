@@ -78,9 +78,18 @@ public class BrilliantMoveService {
                 continue;
             }
 
+            // A moved piece is offered on its destination square: the opponent
+            // can win the whole piece, even if it was already attacked where it
+            // started. Using only the incremental risk there undercounts genuine
+            // sacrifices such as Nxf7 where the knight was already en prise.
+            // Unmoved pieces keep the incremental (newly created) risk.
+            int offer = candidate.movedPiece()
+                    ? Math.max(candidate.sacrificeValue(), candidate.afterRisk())
+                    : candidate.sacrificeValue();
+
             largestSacrifice = Math.max(
                     largestSacrifice,
-                    candidate.sacrificeValue()
+                    offer
             );
         }
 

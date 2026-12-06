@@ -2,12 +2,18 @@ package com.hermeschesscoach.controller;
 
 import com.hermeschesscoach.dto.CoachAccountInfo;
 import com.hermeschesscoach.dto.CoachAccountsResponse;
+import com.hermeschesscoach.dto.CoachBrilliant;
+import com.hermeschesscoach.dto.CoachCompareResponse;
+import com.hermeschesscoach.dto.CoachFollowUpRequest;
+import com.hermeschesscoach.dto.CoachFollowUpResponse;
 import com.hermeschesscoach.dto.CoachInsightsResponse;
 import com.hermeschesscoach.dto.CoachNarrativeResponse;
 import com.hermeschesscoach.dto.CoachPuzzleAttemptResponse;
 import com.hermeschesscoach.dto.CoachPuzzlesResponse;
 import com.hermeschesscoach.dto.CoachRefreshStatus;
 import com.hermeschesscoach.dto.CoachStatusResponse;
+import com.hermeschesscoach.dto.CoachTrainingCompleteRequest;
+import com.hermeschesscoach.dto.CoachTrainingPlan;
 import com.hermeschesscoach.dto.PracticeGameRequest;
 import com.hermeschesscoach.dto.PracticeGameResponse;
 import com.hermeschesscoach.dto.PracticeMoveRequest;
@@ -15,11 +21,16 @@ import com.hermeschesscoach.dto.PuzzleAttemptRequest;
 import com.hermeschesscoach.dto.ReviewErrorResponse;
 import com.hermeschesscoach.model.CoachDataset;
 import com.hermeschesscoach.service.CoachAccountService;
+import com.hermeschesscoach.service.CoachDemoReadOnlyException;
+import com.hermeschesscoach.service.CoachDemoService;
 import com.hermeschesscoach.service.CoachIngestionService;
 import com.hermeschesscoach.service.CoachInsightsService;
 import com.hermeschesscoach.service.CoachNarrativeService;
+import com.hermeschesscoach.service.CoachOwner;
 import com.hermeschesscoach.service.CoachPuzzleService;
+import com.hermeschesscoach.service.CoachReportCache;
 import com.hermeschesscoach.service.CoachStore;
+import com.hermeschesscoach.service.CoachTrainingService;
 import com.hermeschesscoach.service.CoachUnavailableException;
 import com.hermeschesscoach.service.PracticeGameService;
 import org.springframework.beans.factory.annotation.Value;
@@ -42,6 +53,7 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.security.Principal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
@@ -59,6 +71,9 @@ public class CoachController {
     private final CoachIngestionService ingestion;
     private final PracticeGameService practice;
     private final CoachPuzzleService puzzles;
+    private final CoachReportCache cache;
+    private final CoachDemoService demo;
+    private final CoachTrainingService training;
 
     public CoachController(
             @Value("${stockfish.path:}") String stockfishPath,
@@ -68,7 +83,10 @@ public class CoachController {
             CoachNarrativeService narrative,
             CoachIngestionService ingestion,
             PracticeGameService practice,
-            CoachPuzzleService puzzles) {
+            CoachPuzzleService puzzles,
+            CoachReportCache cache,
+            CoachDemoService demo,
+            CoachTrainingService training) {
         this.engineConfigured = isEngineConfigured(stockfishPath);
         this.accounts = accounts;
         this.store = store;
@@ -77,6 +95,9 @@ public class CoachController {
         this.ingestion = ingestion;
         this.practice = practice;
         this.puzzles = puzzles;
+        this.cache = cache;
+        this.demo = demo;
+        this.training = training;
     }
 
     @GetMapping("/status")
@@ -91,8 +112,9 @@ public class CoachController {
     }
 
     @GetMapping("/accounts")
-    public CoachAccountsResponse getAccounts() {
-        CoachDataset dataset = store.load();
+    public CoachAccountsResponse getAccounts(Principal principal) {
+        String owner = CoachOwner.of(principal);
+        CoachDataset dataset = store.load(owner);
         List<CoachAccountInfo> summaries = accounts.accounts().stream()
                 .map(username -> {
                     int games = (int) dataset.games().stream()
@@ -105,94 +127,209 @@ public class CoachController {
                     return new CoachAccountInfo(username, games, flagged);
                 })
                 .toList();
-        return new CoachAccountsResponse(accounts.configured(), summaries, ingestion.status());
+        return demo.accounts(new CoachAccountsResponse(
+                accounts.configured(), summaries, ingestion.status(owner)));
     }
 
     @PostMapping("/refresh")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public CoachRefreshStatus refresh() {
-        return ingestion.start();
+    public CoachRefreshStatus refresh(Principal principal) {
+        demo.requireWritable("Refresh");
+        cache.invalidate();
+        return ingestion.start(CoachOwner.of(principal));
     }
 
     @GetMapping("/refresh")
-    public CoachRefreshStatus refreshStatus() {
-        return ingestion.status();
+    public CoachRefreshStatus refreshStatus(Principal principal) {
+        return demo.refresh(ingestion.status(CoachOwner.of(principal)));
     }
 
     @GetMapping("/insights")
     public CoachInsightsResponse getInsights(
+            Principal principal,
             @RequestParam(required = false) Integer minRating,
             @RequestParam(required = false) Integer maxRating,
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(defaultValue = "30") int trendDays) {
-        return insights.build(store.load(), accounts.accounts(), minRating, maxRating, date,
-                trendDays);
+        String owner = CoachOwner.of(principal);
+        CoachDataset dataset = store.load(owner);
+        CoachInsightsResponse report = cache.insights(owner, dataset,
+                date == null ? null : date.toString(), minRating, maxRating, trendDays,
+                () -> insights.build(dataset, accounts.accounts(), minRating, maxRating, date,
+                        trendDays));
+        return demo.insights(report);
+    }
+
+    @GetMapping("/brilliants")
+    public List<CoachBrilliant> getBrilliants(
+            Principal principal,
+            @RequestParam(required = false) Integer minRating,
+            @RequestParam(required = false) Integer maxRating,
+            @RequestParam(required = false) Integer limit) {
+        return demo.brilliants(
+                insights.brilliants(store.load(CoachOwner.of(principal)), minRating, maxRating,
+                        limit));
+    }
+
+    @GetMapping("/compare")
+    public CoachCompareResponse compare(
+            Principal principal,
+            @RequestParam
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Integer minRating,
+            @RequestParam(required = false) Integer maxRating,
+            @RequestParam(defaultValue = "30") int trendDays) {
+        if (from.isAfter(to)) {
+            throw new IllegalArgumentException("from must not be after to");
+        }
+        String owner = CoachOwner.of(principal);
+        CoachDataset dataset = store.load(owner);
+        return demo.compare(new CoachCompareResponse(
+                from.toString(),
+                to.toString(),
+                cache.insights(owner, dataset, from.toString(), minRating, maxRating, trendDays,
+                        () -> insights.build(dataset, accounts.accounts(), minRating, maxRating,
+                                from, trendDays)),
+                cache.insights(owner, dataset, to.toString(), minRating, maxRating, trendDays,
+                        () -> insights.build(dataset, accounts.accounts(), minRating, maxRating,
+                                to, trendDays))));
+    }
+
+    @GetMapping("/training")
+    public CoachTrainingPlan getTraining(
+            Principal principal,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false) Integer minRating,
+            @RequestParam(required = false) Integer maxRating) {
+        return training.plan(CoachOwner.of(principal), date, minRating, maxRating);
+    }
+
+    @PostMapping("/training/complete")
+    public CoachTrainingPlan completeTraining(
+            Principal principal,
+            @RequestBody(required = false) CoachTrainingCompleteRequest request) {
+        demo.requireWritable("Training");
+        if (request == null || request.drillId() == null || request.drillId().isBlank()) {
+            throw new IllegalArgumentException("drillId is required");
+        }
+        LocalDate date = request.date() == null ? null : LocalDate.parse(request.date());
+        return training.complete(CoachOwner.of(principal), date, request.drillId(),
+                request.minRating(), request.maxRating());
     }
 
     @GetMapping("/narrative")
     public ResponseEntity<CoachNarrativeResponse> getNarrative(
+            Principal principal,
             @RequestParam(required = false) Integer minRating,
             @RequestParam(required = false) Integer maxRating,
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        CoachInsightsResponse report =
-                insights.build(store.load(), accounts.accounts(), minRating, maxRating, date);
+        String owner = CoachOwner.of(principal);
+        CoachDataset dataset = store.load(owner);
+        String day = date == null ? null : date.toString();
+        CoachInsightsResponse report = cache.insights(owner, dataset, day, minRating, maxRating,
+                30,
+                () -> insights.build(dataset, accounts.accounts(), minRating, maxRating, date));
+        CoachNarrativeResponse body = cache.narrative(owner, dataset, day, minRating, maxRating,
+                () -> narrative.narrate(report));
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(narrative.narrate(report));
+                .body(body);
+    }
+
+    @PostMapping("/narrative/follow-up")
+    public ResponseEntity<CoachFollowUpResponse> followUp(
+            Principal principal,
+            @RequestBody(required = false) CoachFollowUpRequest request) {
+        if (request == null || request.question() == null || request.question().isBlank()) {
+            throw new IllegalArgumentException("question is required");
+        }
+        String owner = CoachOwner.of(principal);
+        LocalDate date = request.date() == null ? null : LocalDate.parse(request.date());
+        CoachDataset dataset = store.load(owner);
+        String day = date == null ? null : date.toString();
+        CoachInsightsResponse report = cache.insights(owner, dataset, day, request.minRating(),
+                request.maxRating(), 30,
+                () -> insights.build(dataset, accounts.accounts(), request.minRating(),
+                        request.maxRating(), date));
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(narrative.followUp(report, request.question()));
     }
 
     @PostMapping("/practice/games")
     @ResponseStatus(HttpStatus.CREATED)
     public PracticeGameResponse startPractice(
+            Principal principal,
             @RequestBody(required = false) PracticeGameRequest request) {
-        return practice.start(
+        demo.requireWritable("Practice");
+        return practice.start(CoachOwner.of(principal),
                 request == null ? null : request.rating(),
                 request == null ? null : request.color());
     }
 
     @GetMapping("/puzzles")
     public CoachPuzzlesResponse getPuzzles(
+            Principal principal,
             @RequestParam(defaultValue = "true") boolean dueOnly,
             @RequestParam(required = false) Integer limit,
             @RequestParam(required = false) Integer minRating,
             @RequestParam(required = false) Integer maxRating,
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        return puzzles.list(dueOnly, limit, minRating, maxRating, date);
+        return demo.puzzles(puzzles.list(CoachOwner.of(principal), dueOnly, limit, minRating,
+                maxRating, date));
     }
 
     @PostMapping("/puzzles/{id}/attempt")
     public CoachPuzzleAttemptResponse attemptPuzzle(
+            Principal principal,
             @PathVariable String id,
             @RequestBody(required = false) PuzzleAttemptRequest request) {
-        return puzzles.attempt(id, request == null ? null : request.uci());
+        demo.requireWritable("Puzzle attempts");
+        return demo.attempt(puzzles.attempt(CoachOwner.of(principal), id,
+                request == null ? null : request.uci()));
     }
 
     @GetMapping("/practice/games/{id}")
-    public PracticeGameResponse getPractice(@PathVariable String id) {
-        return practice.get(id);
+    public PracticeGameResponse getPractice(Principal principal, @PathVariable String id) {
+        return practice.get(CoachOwner.of(principal), id);
     }
 
     @PostMapping("/practice/games/{id}/moves")
     public PracticeGameResponse playPractice(
+            Principal principal,
             @PathVariable String id,
             @RequestBody(required = false) PracticeMoveRequest request) {
-        return practice.play(id, request == null ? null : request.uci());
+        demo.requireWritable("Practice");
+        return practice.play(CoachOwner.of(principal), id,
+                request == null ? null : request.uci());
     }
 
     @PostMapping("/practice/games/{id}/resign")
-    public PracticeGameResponse resignPractice(@PathVariable String id) {
-        return practice.resign(id);
+    public PracticeGameResponse resignPractice(Principal principal, @PathVariable String id) {
+        demo.requireWritable("Practice");
+        return practice.resign(CoachOwner.of(principal), id);
     }
 
     @DeleteMapping("/practice/games/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deletePractice(@PathVariable String id) {
+    public void deletePractice(Principal principal, @PathVariable String id) {
+        demo.requireWritable("Practice");
         // Practise games are short-lived; explicit deletion is intentionally a no-op
         // beyond validating that the client is looking at a real game.
-        practice.get(id);
+        practice.get(CoachOwner.of(principal), id);
+    }
+
+    @ExceptionHandler(CoachDemoReadOnlyException.class)
+    public ResponseEntity<ReviewErrorResponse> demoReadOnly(
+            CoachDemoReadOnlyException exception) {
+        return error(HttpStatus.FORBIDDEN, "DEMO_READ_ONLY",
+                "The public demo is read-only");
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

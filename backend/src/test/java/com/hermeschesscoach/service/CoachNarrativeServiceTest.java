@@ -66,6 +66,67 @@ class CoachNarrativeServiceTest {
         assertFalse(response.drills().isEmpty());
     }
 
+    @Test
+    void shouldCompareTheTrailingSevenDaysWithThePreviousWeek() {
+        CoachGameRecord current = game("2026-01-01T10:00:00Z", "https://chess.com/1", 40,
+                List.of(flagged(1, "MISTAKE", "OPENING")));
+        CoachGameRecord recent = game("2025-12-31T10:00:00Z", "https://chess.com/2", 20,
+                List.of());
+        CoachGameRecord lastWeek = game("2025-12-25T10:00:00Z", "https://chess.com/3", 80,
+                List.of(flagged(1, "MISTAKE", "OPENING"), flagged(2, "BLUNDER", "MIDDLEGAME")));
+        CoachGameRecord older = game("2025-12-24T10:00:00Z", "https://chess.com/4", 60,
+                List.of());
+        CoachDataset dataset = new CoachDataset("2026-01-02T00:00:00Z",
+                List.of(current, recent, lastWeek, older));
+
+        var insights = insightsService.build(dataset, List.of("alice"), null, null);
+        CoachNarrativeService service = new CoachNarrativeService(new CapturingAi(false, null));
+
+        var week = service.narrate(insights).week();
+
+        assertNotNull(week);
+        assertEquals("2025-12-26", week.from());
+        assertEquals("2026-01-01", week.to());
+        assertEquals(2, week.games());
+        assertEquals(1, week.mistakes());
+        assertEquals(0, week.blunders());
+        assertEquals(2, week.previousGames());
+        assertEquals(1, week.previousMistakes());
+        assertEquals(1, week.previousBlunders());
+        assertEquals(30.0, week.averageCentipawnLoss(), 0.001);
+        assertEquals(70.0, week.previousAverageCentipawnLoss(), 0.001);
+    }
+
+    @Test
+    void shouldAnswerOnlyConstrainedFollowUpTopics() {
+        CoachNarrativeService service = new CoachNarrativeService(new CapturingAi(false, null));
+
+        var tactics = service.followUp(sampleInsights(), "How are my tactics?");
+
+        assertEquals("RULE_BASED", tactics.source());
+        assertTrue(tactics.answer().contains("Tactics account for"));
+        assertTrue(tactics.topics().contains("tactics"));
+        assertFalse(tactics.answer().contains("alice"));
+        assertFalse(tactics.answer().contains("bob"));
+
+        var offTopic = service.followUp(sampleInsights(), "Tell me a joke about fish");
+
+        assertTrue(offTopic.answer().contains("I can only answer questions about"));
+        assertTrue(offTopic.topics().contains("training plan"));
+    }
+
+    private static CoachGameRecord game(String playedAt, String url, int averageCpl,
+            List<CoachFlaggedMove> flagged) {
+        return new CoachGameRecord(url, "alice", "WHITE", 1500, "bob", "WIN", playedAt,
+                "C20", "King's Pawn Game", 40, flagged, 0, (double) averageCpl,
+                CoachGameRecord.CURRENT_METRICS_VERSION, "blitz", List.of());
+    }
+
+    private static CoachFlaggedMove flagged(int ply, String classification, String phase) {
+        return new CoachFlaggedMove(ply, ply, "WHITE", "Nf3", "g1f3", "before", "after",
+                classification, 120, phase, "KNIGHT", "f3", List.of("HANGING_PIECE"));
+    }
+
     private com.hermeschesscoach.dto.CoachInsightsResponse sampleInsights() {
         CoachGameRecord game = new CoachGameRecord(
                 "https://www.chess.com/game/live/1", "alice", "WHITE", 1500, "bob", "win",

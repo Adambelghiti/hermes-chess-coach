@@ -116,6 +116,32 @@ class BrilliantPolicyCalibrationTest {
     }
 
     @Test
+    void knightForPawnOfferOnAnAlreadyThreatenedSquareUsesTheFullDestinationRisk()
+            throws Exception {
+        // Adam_Rise vs mantisshrimpp: 26.Nxf7 was a Chess.com brilliant. The
+        // knight on g5 was already attacked by h6, so subtracting beforeRisk
+        // undercounted the offer, and then subtracting the captured pawn again
+        // reduced it to zero.
+        PlayedMove move = new PlayedMove(51, 26, "WHITE", "Adam_Rise", 919,
+                "g5f7", "Nxf7",
+                "r5k1/5pp1/4p1np/2qpP1NQ/2b5/P6R/5PPP/2R3K1 w - - 0 26",
+                "r5k1/5Np1/4p1np/2qpP2Q/2b5/P6R/5PPP/2R3K1 b - - 0 26");
+        var candidates = sacrifices.detectSacrifices(move);
+        var knight = candidates.stream()
+                .filter(candidate -> candidate.square().equals("F7"))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(knight.movedPiece());
+        assertEquals(300, knight.afterRisk());
+
+        var result = service.evaluateBrilliantMove(move, quality(move, 0.9, 0.9), candidates,
+                roots(List.of("g5f7", "g5e6", "g5h7"), List.of(200, 100, 90)));
+        assertTrue(result.brilliant(), result.reason());
+        assertEquals(200, result.sacrificeValue(),
+                "knight for pawn, even though the knight was already attacked on g5");
+    }
+
+    @Test
     void unsoundOfferIsRejectedDespiteLargeSeeSacrifice() throws Exception {
         var move = BrilliantPolicyFixtures.unsound();
         var candidates = sacrifices.detectSacrifices(move);

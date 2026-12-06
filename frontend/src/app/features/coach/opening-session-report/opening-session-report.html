@@ -1,0 +1,113 @@
+@if (insights(); as data) {
+  <section class="report-grid">
+    <article class="report-panel">
+      <div class="panel-head">
+        <div>
+          <h2>Opening repertoire</h2>
+          <p class="muted">Win rate, CPL and mistake cost by ECO and colour over the trend window.</p>
+        </div>
+        @if (worst(); as costly) {
+          <span class="cost-pill">
+            Costing you: {{ costly.eco }} · {{ costly.winRate }}% wins
+          </span>
+        }
+      </div>
+
+      @if (repertoire().length === 0) {
+        <p class="muted">No games in this window yet.</p>
+      } @else {
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Opening</th>
+                <th scope="col">Colour</th>
+                <th scope="col">W-D-L</th>
+                <th scope="col">Win %</th>
+                <th scope="col">Avg CPL</th>
+                <th scope="col">Mistakes /100</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of repertoire(); track row.eco + row.name + row.color) {
+                <tr>
+                  <th scope="row">
+                    <span class="eco">{{ row.eco }}</span>
+                    <span class="name">{{ row.name }}</span>
+                  </th>
+                  <td>
+                    <span class="colour" [attr.data-colour]="row.color">
+                      {{ row.color === 'BLACK' ? 'Black' : 'White' }}
+                    </span>
+                  </td>
+                  <td>{{ row.wins }}-{{ row.draws }}-{{ row.losses }}</td>
+                  <td [class.weak]="row.winRate < 40">{{ row.winRate }}%</td>
+                  <td>{{ row.averageCpl ?? '—' }}</td>
+                  <td>{{ row.mistakesPer100Moves ?? '—' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </article>
+
+    <article class="report-panel">
+      <div class="panel-head">
+        <div>
+          <h2>Sessions &amp; tilt</h2>
+          <p class="muted">Time-class split, time of day and blunder rate after a losing run.</p>
+        </div>
+      </div>
+
+      @if (sessions(); as session) {
+        <p class="insight">{{ session.insight }}</p>
+
+        <div class="stat-row">
+          <div class="stat">
+            <span class="value">{{ session.sessions }}</span>
+            <span class="label">sessions</span>
+          </div>
+          <div class="stat">
+            <span class="value">{{ session.averageSessionMinutes }}m</span>
+            <span class="label">avg length</span>
+          </div>
+          <div class="stat">
+            <span class="value">{{ session.longestLossStreak }}</span>
+            <span class="label">longest loss run</span>
+          </div>
+          <div class="stat">
+            <span class="value">{{ session.blunderRateAfterThreeLosses ?? '—' }}</span>
+            <span class="label">blunders /100 after 3 losses</span>
+          </div>
+        </div>
+
+        @if (session.timeClasses.length > 0) {
+          <div class="split-list">
+            @for (split of session.timeClasses; track split.timeClass) {
+              <div class="split">
+                <span class="split-name">{{ split.timeClass }}</span>
+                <span class="split-bar" aria-hidden="true">
+                  <span [style.width.%]="split.winRate"></span>
+                </span>
+                <span class="split-meta">{{ split.winRate }}% · {{ split.games }} games</span>
+              </div>
+            }
+          </div>
+        }
+
+        <div class="time-of-day" aria-label="Games by time of day">
+          @for (bucket of session.timeOfDay; track bucket.key) {
+            <div class="hour">
+              <span class="bar" [style.height.%]="bucket.count * 10 + 6"></span>
+              <span class="count">{{ bucket.count }}</span>
+              <span class="hour-label">{{ bucket.label }}</span>
+            </div>
+          }
+        </div>
+      } @else {
+        <p class="muted">No session data for this window.</p>
+      }
+    </article>
+  </section>
+}

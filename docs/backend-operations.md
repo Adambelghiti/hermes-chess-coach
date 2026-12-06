@@ -74,6 +74,11 @@ for this single-instance MVP; no external monitoring infrastructure is required.
 | `hermes.engine.duration` | Engine lifecycle duration/count tagged by `mode` (single, multipv, targeted, probe) |
 | `hermes.engine.cache.entries` | Bounded cache size, including TTL-expired entries until accessed/evicted |
 | `hermes.engine.cache.access` | Hits/misses after coalescing, tagged by `outcome` |
+| `coach.chesscom.failures` | Chess.com requests that failed after retries |
+| `coach.chesscom.retries` | Chess.com requests retried |
+| `coach.refresh.duration` | Coach refresh duration, tagged `outcome` (success, failure) |
+| `coach.ai.failures` | Narrative requests that fell back after an AI failure |
+| `coach.cache.requests` | Coach cache hits/misses, tagged `cache` (insights, narrative) and `result` (hit, miss) |
 
 Timers publish count, total time and maximum. A terminal review is recorded once,
 including races/repeated cancellation. Engine-duration observations include permit

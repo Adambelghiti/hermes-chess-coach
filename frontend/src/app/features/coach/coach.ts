@@ -4,21 +4,30 @@ import { Chess } from 'chess.js';
 import { CoachApiService } from '../../api/coach-api.service';
 import {
   CoachAccountsResponse,
+  CoachBrilliant,
+  CoachCompare,
+  CoachFollowUp,
   CoachInsights,
   CoachNarrative,
   CoachPuzzle,
   CoachPuzzleAttempt,
   CoachPuzzlesResponse,
   CoachRefreshStatus,
+  CoachTrainingPlan,
   PracticeGame,
   PracticePlayedMove,
 } from '../../api/api.types';
 import { BoardComponent } from '../../shared/board/board';
 import { RadarChartComponent } from '../../shared/radar-chart/radar-chart';
 import { TrendChartComponent } from '../../shared/trend-chart/trend-chart';
+import { OpeningSessionReportComponent } from './opening-session-report/opening-session-report';
+import { BrilliantGalleryComponent } from './brilliant-gallery/brilliant-gallery';
+import { CompareDaysComponent } from './compare-days/compare-days';
+import { NarrativePanelComponent } from './narrative-panel/narrative-panel';
+import { TrainingPlanComponent } from './training-plan/training-plan';
 import { toApiError } from '../../core/http-errors';
 
-type CoachTab = 'insights' | 'puzzles' | 'practice';
+type CoachTab = 'insights' | 'gallery' | 'compare' | 'puzzles' | 'practice';
 
 interface PracticeMoveRow extends PracticePlayedMove {
   san: string;
@@ -34,7 +43,17 @@ interface HeatCell {
 @Component({
   selector: 'app-coach',
   standalone: true,
-  imports: [FormsModule, BoardComponent, RadarChartComponent, TrendChartComponent],
+  imports: [
+    FormsModule,
+    BoardComponent,
+    RadarChartComponent,
+    TrendChartComponent,
+    OpeningSessionReportComponent,
+    BrilliantGalleryComponent,
+    CompareDaysComponent,
+    NarrativePanelComponent,
+    TrainingPlanComponent,
+  ],
   templateUrl: './coach.html',
   styleUrl: './coach.scss',
 })
@@ -66,6 +85,25 @@ export class CoachComponent implements OnInit, OnDestroy {
   narrative = signal<CoachNarrative | null>(null);
   narrativeLoading = signal(false);
   narrativeError = signal<string | null>(null);
+  followUpQuestion = signal('');
+  followUp = signal<CoachFollowUp | null>(null);
+  followUpLoading = signal(false);
+  followUpError = signal<string | null>(null);
+
+  brilliants = signal<CoachBrilliant[]>([]);
+  brilliantsLoading = signal(false);
+  brilliantsError = signal<string | null>(null);
+
+  compare = signal<CoachCompare | null>(null);
+  compareLoading = signal(false);
+  compareError = signal<string | null>(null);
+  compareFrom = signal<string | null>(null);
+  compareTo = signal<string | null>(null);
+
+  trainingPlan = signal<CoachTrainingPlan | null>(null);
+  trainingLoading = signal(false);
+  trainingBusy = signal(false);
+  trainingError = signal<string | null>(null);
 
   practiceRating = signal(1200);
   practiceColor = signal<'white' | 'black'>('white');
@@ -209,6 +247,52 @@ export class CoachComponent implements OnInit, OnDestroy {
     if (tab === 'puzzles' && !this.puzzles()) {
       this.loadPuzzles();
     }
+    if (tab === 'gallery' && this.brilliants().length === 0) {
+      this.loadBrilliants();
+    }
+    if (tab === 'compare') {
+      const day = this.displayDate();
+      if (!this.compareFrom()) this.compareFrom.set(day || null);
+      if (!this.compareTo()) this.compareTo.set(day || null);
+      this.loadCompare();
+    }
+  }
+
+  loadBrilliants() {
+    if (!this.configured()) return;
+    this.brilliantsLoading.set(true);
+    this.brilliantsError.set(null);
+    this.api.getCoachBrilliants(this.minRating(), this.maxRating(), 50).subscribe({
+      next: (brilliants) => {
+        this.brilliants.set(brilliants);
+        this.brilliantsLoading.set(false);
+      },
+      error: (failure) => {
+        this.brilliantsLoading.set(false);
+        this.brilliantsError.set(toApiError(failure).message);
+      },
+    });
+  }
+
+  loadCompare() {
+    if (!this.configured()) return;
+    const from = this.compareFrom() ?? this.displayDate();
+    const to = this.compareTo() ?? this.displayDate();
+    if (!from || !to) return;
+    this.compareLoading.set(true);
+    this.compareError.set(null);
+    this.api
+      .compareCoachInsights(from, to, this.minRating(), this.maxRating(), this.trendDays())
+      .subscribe({
+        next: (compare) => {
+          this.compare.set(compare);
+          this.compareLoading.set(false);
+        },
+        error: (failure) => {
+          this.compareLoading.set(false);
+          this.compareError.set(toApiError(failure).message);
+        },
+      });
   }
 
   setTrendDays(days: number) {
@@ -248,6 +332,7 @@ export class CoachComponent implements OnInit, OnDestroy {
           this.insights.set(insights);
           this.loading.set(false);
           this.loadNarrative(insights.date);
+          this.loadTraining(insights.date);
         },
         error: (failure) => {
           this.loading.set(false);
@@ -270,6 +355,8 @@ export class CoachComponent implements OnInit, OnDestroy {
     if (!this.configured()) return;
     this.narrativeLoading.set(true);
     this.narrativeError.set(null);
+    this.followUp.set(null);
+    this.followUpError.set(null);
     this.api.getCoachNarrative(this.minRating(), this.maxRating(), date).subscribe({
       next: (narrative) => {
         this.narrative.set(narrative);
@@ -280,6 +367,59 @@ export class CoachComponent implements OnInit, OnDestroy {
         this.narrativeError.set(toApiError(failure).message);
       },
     });
+  }
+
+  askCoach() {
+    const question = this.followUpQuestion().trim();
+    if (!this.configured() || !question || this.followUpLoading()) return;
+    this.followUpLoading.set(true);
+    this.followUpError.set(null);
+    this.api
+      .askCoachFollowUp(question, this.displayDate(), this.minRating(), this.maxRating())
+      .subscribe({
+        next: (answer) => {
+          this.followUp.set(answer);
+          this.followUpLoading.set(false);
+        },
+        error: (failure) => {
+          this.followUpLoading.set(false);
+          this.followUpError.set(toApiError(failure).message);
+        },
+      });
+  }
+
+  loadTraining(date: string | null = this.selectedDate()) {
+    if (!this.configured()) return;
+    this.trainingLoading.set(true);
+    this.trainingError.set(null);
+    this.api.getCoachTraining(date, this.minRating(), this.maxRating()).subscribe({
+      next: (plan) => {
+        this.trainingPlan.set(plan);
+        this.trainingLoading.set(false);
+      },
+      error: (failure) => {
+        this.trainingLoading.set(false);
+        this.trainingError.set(toApiError(failure).message);
+      },
+    });
+  }
+
+  completeDrill(drillId: string) {
+    if (!this.configured() || this.trainingBusy()) return;
+    this.trainingBusy.set(true);
+    this.trainingError.set(null);
+    this.api
+      .completeCoachDrill(drillId, this.displayDate(), this.minRating(), this.maxRating())
+      .subscribe({
+        next: (plan) => {
+          this.trainingPlan.set(plan);
+          this.trainingBusy.set(false);
+        },
+        error: (failure) => {
+          this.trainingBusy.set(false);
+          this.trainingError.set(toApiError(failure).message);
+        },
+      });
   }
 
   applyRatingFilter() {

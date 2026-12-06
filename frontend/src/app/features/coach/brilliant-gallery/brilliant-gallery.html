@@ -1,0 +1,90 @@
+<section class="gallery">
+  <header class="gallery-head">
+    <div>
+      <h2>Brilliant gallery</h2>
+      <p class="muted">
+        Replay your brilliants with the evidence that triggered the classification.
+      </p>
+    </div>
+    <span class="count-pill">{{ brilliants().length }} saved</span>
+  </header>
+
+  @if (brilliants().length === 0) {
+    <div class="empty-state compact">
+      <h3>No brilliants yet</h3>
+      <p class="muted">
+        Brilliants appear here after a refresh analyses a game where you made a sound sacrifice.
+      </p>
+    </div>
+  } @else {
+    <div class="gallery-layout">
+      <aside class="gallery-list" aria-label="Brilliant moves">
+        @for (item of brilliants(); track $index) {
+          <button
+            type="button"
+            class="gallery-card"
+            [class.active]="selected() === item"
+            (click)="select(item)"
+          >
+            <span class="card-top">
+              <span class="move">{{ item.moveNumber }}. {{ item.san }}</span>
+              <span class="eval">{{ evaluation(item) }}</span>
+            </span>
+            <span class="card-meta">
+              {{ item.color === 'BLACK' ? 'Black' : 'White' }} vs
+              {{ item.opponent || 'opponent' }}
+              @if (item.opponentRating) {
+                ({{ item.opponentRating }})
+              }
+            </span>
+            <span class="card-meta">
+              {{ item.timeClass || 'game' }} · {{ item.playedAt?.slice(0, 10) || 'unknown date' }}
+            </span>
+            @if (item.sacrificeValue) {
+              <span class="sacrifice">{{ item.sacrificeValue }} material offered</span>
+            }
+          </button>
+        }
+      </aside>
+
+      <div class="gallery-board">
+        @if (selected(); as item) {
+          @if (activeFen(); as fen) {
+            <app-board [fen]="fen" [interactive]="false"></app-board>
+          }
+          <div class="evidence">
+            <p class="reason">{{ item.reason || 'Sound material sacrifice' }}</p>
+            <dl>
+              <div>
+                <dt>Move</dt>
+                <dd>{{ item.moveNumber }}. {{ item.san }} ({{ item.uci }})</dd>
+              </div>
+              <div>
+                <dt>Engine best</dt>
+                <dd>{{ item.bestMove || '—' }}</dd>
+              </div>
+              <div>
+                <dt>Evaluation</dt>
+                <dd>{{ evaluation(item) }}</dd>
+              </div>
+              @if (item.sacrificeValue) {
+                <div>
+                  <dt>Sacrifice</dt>
+                  <dd>{{ item.sacrificeValue }}</dd>
+                </div>
+              }
+            </dl>
+            <button type="button" class="btn-secondary" (click)="togglePosition()">
+              {{ showAfter() ? 'Show before the move' : 'Show after the move' }}
+            </button>
+          </div>
+        } @else {
+          <div class="empty-state">
+            <h3>Pick a brilliant</h3>
+            <p>Select a move on the left to replay the position and see the evidence.</p>
+          </div>
+        }
+      </div>
+    </div>
+  }
+</section>

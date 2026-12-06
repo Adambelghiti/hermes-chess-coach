@@ -118,4 +118,12 @@ describe('EvalChartComponent', () => {
     expect(area).not.toContain('NaN');
     expect(area.trim().endsWith('Z')).toBe(true);
   });
+
+  it('exposes an accessible label and title for the chart', () => {
+    const svg = (fixture.nativeElement as HTMLElement).querySelector('svg');
+
+    expect(svg?.getAttribute('role')).toBe('img');
+    expect(svg?.getAttribute('aria-label')).toBe('Evaluation graph');
+    expect(svg?.querySelector('title')?.textContent).toContain('Evaluation graph');
+  });
 });

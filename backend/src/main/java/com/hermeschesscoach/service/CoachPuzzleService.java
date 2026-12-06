@@ -83,6 +83,12 @@ public class CoachPuzzleService {
 
     public synchronized CoachPuzzlesResponse list(boolean dueOnly, Integer requestedLimit,
             Integer minRating, Integer maxRating, LocalDate date) {
+        return list(CoachOwner.DEFAULT, dueOnly, requestedLimit, minRating, maxRating, date);
+    }
+
+    public synchronized CoachPuzzlesResponse list(String owner, boolean dueOnly,
+            Integer requestedLimit, Integer minRating, Integer maxRating, LocalDate date) {
+        String normalizedOwner = CoachOwner.normalize(owner);
         if (minRating != null && maxRating != null && minRating > maxRating) {
             throw new IllegalArgumentException("minRating must not exceed maxRating");
         }
@@ -92,9 +98,9 @@ public class CoachPuzzleService {
         }
 
         LocalDate today = LocalDate.now(clock.withZone(zone));
-        Map<String, CoachPuzzleProgress> progress = progressStore.load();
+        Map<String, CoachPuzzleProgress> progress = progressStore.load(normalizedOwner);
         List<CoachPuzzle> matching = new ArrayList<>();
-        for (CoachGameRecord game : datasetStore.load().games()) {
+        for (CoachGameRecord game : datasetStore.load(normalizedOwner).games()) {
             if (!inRatingRange(game, minRating, maxRating) || !dateMatches(game, date)) {
                 continue;
             }
@@ -116,11 +122,17 @@ public class CoachPuzzleService {
     }
 
     public synchronized CoachPuzzleAttemptResponse attempt(String puzzleId, String rawUci) {
+        return attempt(CoachOwner.DEFAULT, puzzleId, rawUci);
+    }
+
+    public synchronized CoachPuzzleAttemptResponse attempt(String owner, String puzzleId,
+            String rawUci) {
+        String normalizedOwner = CoachOwner.normalize(owner);
         if (puzzleId == null || puzzleId.isBlank() || puzzleId.length() > 128) {
             throw new NoSuchElementException("Puzzle not found");
         }
         String played = normalizeUci(rawUci);
-        Candidate candidate = find(puzzleId);
+        Candidate candidate = find(normalizedOwner, puzzleId);
         requireLegal(candidate.move.beforeFen(), played);
         if (candidate.move.beforeFen() == null || candidate.move.beforeFen().isBlank()) {
             throw new NoSuchElementException("Puzzle not found");
@@ -135,11 +147,12 @@ public class CoachPuzzleService {
         boolean correct = bestMove.equalsIgnoreCase(played);
 
         LocalDate today = LocalDate.now(clock.withZone(zone));
-        Map<String, CoachPuzzleProgress> all = new java.util.LinkedHashMap<>(progressStore.load());
+        Map<String, CoachPuzzleProgress> all =
+                new java.util.LinkedHashMap<>(progressStore.load(normalizedOwner));
         CoachPuzzleProgress previous = all.get(puzzleId);
         CoachPuzzleProgress updated = nextProgress(previous, puzzleId, correct, today);
         all.put(puzzleId, updated);
-        progressStore.save(List.copyOf(all.values()));
+        progressStore.save(normalizedOwner, List.copyOf(all.values()));
 
         List<String> line = first == null ? List.of(bestMove) : first.moves();
         if (line.isEmpty()) {
@@ -183,8 +196,8 @@ public class CoachPuzzleService {
                 Instant.now(clock).toString());
     }
 
-    private Candidate find(String puzzleId) {
-        for (CoachGameRecord game : datasetStore.load().games()) {
+    private Candidate find(String owner, String puzzleId) {
+        for (CoachGameRecord game : datasetStore.load(owner).games()) {
             for (CoachFlaggedMove move : game.flaggedMoves()) {
                 if (isPuzzleMove(move) && id(game, move).equals(puzzleId)) {
                     return new Candidate(game, move);

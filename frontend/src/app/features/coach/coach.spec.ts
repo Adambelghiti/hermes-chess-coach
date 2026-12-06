@@ -9,12 +9,15 @@ import { CoachComponent } from './coach';
 import { authInterceptor } from '../../core/auth.interceptor';
 import {
   CoachAccountsResponse,
+  CoachBrilliant,
+  CoachCompare,
   CoachInsights,
   CoachNarrative,
   CoachPuzzle,
   CoachPuzzleAttempt,
   CoachPuzzlesResponse,
   CoachRefreshStatus,
+  CoachTrainingPlan,
   CoachTrendPoint,
   PracticeGame,
 } from '../../api/api.types';
@@ -93,6 +96,43 @@ describe('Coach', () => {
       { key: 'OPENING', label: 'Opening', count: 3, value: 45 },
     ],
     trendDays: 30,
+    repertoire: [
+      {
+        eco: 'C20',
+        name: "King's Pawn Game",
+        color: 'WHITE',
+        games: 2,
+        wins: 1,
+        losses: 1,
+        draws: 0,
+        winRate: 50,
+        averageCpl: 40,
+        mistakes: 1,
+        blunders: 1,
+        mistakesPer100Moves: 2.5,
+      },
+    ],
+    sessions: {
+      timeClasses: [
+        {
+          timeClass: 'blitz',
+          games: 3,
+          wins: 1,
+          losses: 2,
+          draws: 0,
+          winRate: 33.3,
+          averageCpl: 62.5,
+          mistakesPer100Moves: 4.2,
+        },
+      ],
+      timeOfDay: [{ key: '18-23', label: '18:00–23:59', count: 3 }],
+      sessions: 1,
+      averageSessionMinutes: 45,
+      longestLossStreak: 2,
+      blunderRateAfterThreeLosses: null,
+      overallBlunderRate: 4.2,
+      insight: 'No clear tilt signal in this window.',
+    },
   };
 
   function trendPoints(days: number): CoachTrendPoint[] {
@@ -158,6 +198,79 @@ describe('Coach', () => {
     narrative: 'You played 3 games and found one brilliant move.',
     drills: ['Solve ten puzzles on loose pieces (10 min).'],
     generatedAt: '2026-01-01T00:00:00Z',
+    week: {
+      from: '2025-12-26',
+      to: '2026-01-01',
+      games: 3,
+      mistakes: 4,
+      blunders: 2,
+      brilliantMoves: 1,
+      averageCentipawnLoss: 45,
+      previousGames: 5,
+      previousMistakes: 8,
+      previousBlunders: 3,
+      previousAverageCentipawnLoss: 60,
+    },
+  };
+
+  const trainingResponse: CoachTrainingPlan = {
+    date: '2026-01-01',
+    drills: [
+      {
+        id: 'TACTICS',
+        axis: 'TACTICS',
+        label: 'Tactics',
+        description: 'Solve ten puzzles on loose pieces and missed captures (10 min).',
+        completedToday: false,
+        completions: 0,
+        streak: 0,
+        currentShare: 67,
+        nextDayShare: 50,
+      },
+      {
+        id: 'GENERIC_1',
+        axis: null,
+        label: 'Game review',
+        description: 'Review your highest-CPL game (10 min).',
+        completedToday: false,
+        completions: 0,
+        streak: 0,
+        currentShare: null,
+        nextDayShare: null,
+      },
+    ],
+    completedToday: 0,
+    streak: 0,
+    longestStreak: 2,
+  };
+
+  const brilliant: CoachBrilliant = {
+    gameUrl: 'https://www.chess.com/game/live/9',
+    account: 'alice',
+    color: 'WHITE',
+    opponent: 'bob',
+    opponentRating: 1500,
+    result: 'WIN',
+    playedAt: '2026-01-01T10:00:00Z',
+    timeClass: 'blitz',
+    moveNumber: 26,
+    ply: 51,
+    san: 'Nxf7',
+    uci: 'g5f7',
+    beforeFen: 'r5k1/5pp1/4p1np/2qpP1NQ/2b5/P6R/5PPP/2R3K1 w - - 0 26',
+    afterFen: 'r5k1/5Np1/4p1np/2qpP2Q/2b5/P6R/5PPP/2R3K1 b - - 0 26',
+    bestMove: 'g5f7',
+    centipawns: 200,
+    mateIn: null,
+    sacrificeValue: 200,
+    reason: 'Knight sacrifice',
+  };
+
+  const compareResponse: CoachCompare = {
+    from: '2026-01-01',
+    to: '2026-01-02',
+    fromInsights: insightsResponse,
+    toInsights: { ...insightsResponse, date: '2026-01-02' },
   };
 
   const runningStatus: CoachRefreshStatus = {
@@ -240,6 +353,12 @@ describe('Coach', () => {
       .flush(narrative);
   }
 
+  function flushTraining(plan = trainingResponse) {
+    http
+      .expectOne((request) => request.url === '/api/coach/training')
+      .flush(plan);
+  }
+
   function flushInitialLoad(accounts = accountsResponse) {
     http.expectOne('/api/coach/accounts').flush(accounts);
     if (accounts.configured) {
@@ -247,6 +366,7 @@ describe('Coach', () => {
         .expectOne((request) => request.url === '/api/coach/insights')
         .flush(insightsResponse);
       flushNarrative();
+      flushTraining();
     }
   }
 
@@ -300,6 +420,7 @@ describe('Coach', () => {
       .expectOne((request) => request.url === '/api/coach/insights')
       .flush(insightsResponse);
     flushNarrative();
+    flushTraining();
 
     expect(component.refreshing()).toBe(false);
     expect(component.refreshStatus()?.completed).toBe(2);
@@ -357,10 +478,120 @@ describe('Coach', () => {
       )
       .flush({ ...insightsResponse, trend: trendPoints(7), trendDays: 7 });
     flushNarrative();
+    flushTraining();
 
     expect(component.trendDays()).toBe(7);
     expect(component.trend().length).toBe(7);
     expect(component.baselineLabel()).toContain('7');
+  });
+
+  it('shows the opening repertoire and session tilt report', async () => {
+    await createComponent();
+    flushInitialLoad();
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Opening repertoire');
+    expect(text).toContain("King's Pawn Game");
+    expect(text).toContain('Sessions & tilt');
+    expect(component.insights()?.repertoire.length).toBe(1);
+  });
+
+  it('loads the brilliant gallery when its tab opens', async () => {
+    await createComponent();
+    flushInitialLoad();
+
+    component.setTab('gallery');
+    http
+      .expectOne((request) => request.url === '/api/coach/brilliants')
+      .flush([brilliant]);
+
+    expect(component.brilliants().length).toBe(1);
+    expect(component.brilliantsLoading()).toBe(false);
+
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Brilliant gallery');
+    expect(text).toContain('Nxf7');
+  });
+
+  it('compares the selected day with a second day', async () => {
+    await createComponent();
+    flushInitialLoad();
+
+    component.setTab('compare');
+    const request = http.expectOne(
+      (candidate) =>
+        candidate.url === '/api/coach/compare' &&
+        candidate.params.get('from') === '2026-01-01' &&
+        candidate.params.get('to') === '2026-01-01',
+    );
+    request.flush(compareResponse);
+
+    expect(component.compare()?.from).toBe('2026-01-01');
+    expect(component.compare()?.to).toBe('2026-01-02');
+
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Compare two days');
+  });
+
+  it('shows the weekly comparison and answers a constrained follow-up', async () => {
+    await createComponent();
+    flushInitialLoad();
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Last 7 days');
+    expect(text).toContain('Previous week');
+
+    component.followUpQuestion.set('How are my tactics?');
+    component.askCoach();
+    const request = http.expectOne(
+      (candidate) => candidate.url === '/api/coach/narrative/follow-up',
+    );
+    expect(request.request.body.question).toBe('How are my tactics?');
+    request.flush({
+      question: 'How are my tactics?',
+      answer: 'Tactics account for 50% of your flagged moves.',
+      source: 'RULE_BASED',
+      topics: ['tactics', 'training plan'],
+    });
+
+    expect(component.followUp()?.answer).toContain('Tactics account for 50%');
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'Tactics account for 50%',
+    );
+  });
+
+  it('shows the training plan and marks a drill complete', async () => {
+    await createComponent();
+    flushInitialLoad();
+
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Training plan');
+    expect(text).toContain('Tactics');
+    expect(text).toContain('best 2');
+
+    component.completeDrill('TACTICS');
+    const request = http.expectOne(
+      (candidate) => candidate.url === '/api/coach/training/complete',
+    );
+    expect(request.request.body.drillId).toBe('TACTICS');
+    request.flush({
+      ...trainingResponse,
+      completedToday: 1,
+      streak: 1,
+      drills: [
+        { ...trainingResponse.drills[0], completedToday: true, completions: 1, streak: 1 },
+        trainingResponse.drills[1],
+      ],
+    });
+
+    expect(component.trainingPlan()?.completedToday).toBe(1);
+    expect(component.trainingBusy()).toBe(false);
   });
 
   it('loads due puzzles and submits an attempt from the board', async () => {
@@ -429,6 +660,7 @@ describe('Coach', () => {
       )
       .flush({ ...insightsResponse, date: '2025-12-31' });
     flushNarrative({ ...narrativeResponse, date: '2025-12-31' });
+    flushTraining({ ...trainingResponse, date: '2025-12-31' });
 
     expect(component.selectedDate()).toBe('2025-12-31');
     expect(component.insights()?.date).toBe('2025-12-31');

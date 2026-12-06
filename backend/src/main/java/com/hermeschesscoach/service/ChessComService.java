@@ -3,6 +3,7 @@ package com.hermeschesscoach.service;
 import com.hermeschesscoach.dto.ChessArchivesResponse;
 import com.hermeschesscoach.dto.ChessMonthlyGamesResponse;
 import com.hermeschesscoach.dto.ChessPlayerResponse;
+import com.hermeschesscoach.operations.CoachMetrics;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
@@ -23,17 +24,30 @@ public class ChessComService {
 
     private final RestClient restClient;
     private final Semaphore requests;
+    private final CoachMetrics metrics;
+    private final int maxRetries;
+    private final long retryDelayMillis;
 
     public ChessComService(RestClient.Builder builder) {
-        this(builder, 4 * 1024 * 1024, 4);
+        this(builder, 4 * 1024 * 1024, 4, CoachMetrics.noop(), 2, 250);
     }
 
     @Autowired
     public ChessComService(RestClient.Builder builder,
             @Value("${chesscom.max-response-bytes:4194304}") int maxBytes,
-            @Value("${chesscom.max-concurrent:4}") int maxConcurrent) {
+            @Value("${chesscom.max-concurrent:4}") int maxConcurrent,
+            CoachMetrics metrics,
+            @Value("${chesscom.max-retries:2}") int maxRetries,
+            @Value("${chesscom.retry-delay-millis:250}") long retryDelayMillis) {
         if (maxBytes < 1024 || maxBytes > 16 * 1024 * 1024 || maxConcurrent < 1 || maxConcurrent > 16)
             throw new IllegalArgumentException("Invalid upstream resource limits");
+        if (maxRetries < 0 || maxRetries > 5)
+            throw new IllegalArgumentException("Chess.com retries must be 0–5");
+        if (retryDelayMillis < 0 || retryDelayMillis > 5000)
+            throw new IllegalArgumentException("Chess.com retry delay must be 0–5000 ms");
+        this.metrics = metrics == null ? CoachMetrics.noop() : metrics;
+        this.maxRetries = maxRetries;
+        this.retryDelayMillis = retryDelayMillis;
         requests = new Semaphore(maxConcurrent);
         this.restClient = builder
                 .baseUrl("https://api.chess.com/pub")
@@ -96,17 +110,33 @@ public class ChessComService {
     private <T> T get(String uri, Class<T> type, Object... arguments) {
         if (!requests.tryAcquire()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Chess.com is unavailable");
         try {
-            T result = restClient.get().uri(uri, arguments).retrieve().body(type);
-            if (result == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Chess.com is unavailable");
+            T result = RetryBackoff.execute(
+                    () -> restClient.get().uri(uri, arguments).retrieve().body(type),
+                    maxRetries + 1,
+                    java.time.Duration.ofMillis(retryDelayMillis),
+                    this::retryable,
+                    Thread::sleep,
+                    metrics::chessComRetry);
+            if (result == null) {
+                metrics.chessComFailure();
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Chess.com is unavailable");
+            }
             return result;
         } catch (HttpClientErrorException.NotFound absent) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Chess.com resource not found");
         } catch (RestClientException unavailable) {
+            metrics.chessComFailure();
             if (exceedsResponseLimit(unavailable))
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                         "Chess.com response exceeds the configured limit");
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Chess.com is unavailable");
         } finally { requests.release(); }
+    }
+
+    private boolean retryable(RuntimeException failure) {
+        return failure instanceof RestClientException
+                && !(failure instanceof HttpClientErrorException)
+                && !exceedsResponseLimit(failure);
     }
 
     private static boolean exceedsResponseLimit(Throwable error) {

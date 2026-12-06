@@ -3,12 +3,16 @@ import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
   CoachAccountsResponse,
+  CoachBrilliant,
+  CoachCompare,
+  CoachFollowUp,
   CoachInsights,
   CoachNarrative,
   CoachPuzzleAttempt,
   CoachPuzzlesResponse,
   CoachRefreshStatus,
   CoachStatus,
+  CoachTrainingPlan,
   JobStatusResponse,
   PlayerArchives,
   PlayerGames,
@@ -128,6 +132,58 @@ export class CoachApiService {
     );
   }
 
+  getCoachBrilliants(
+    minRating?: number | null,
+    maxRating?: number | null,
+    limit?: number | null,
+  ): Observable<CoachBrilliant[]> {
+    let params = new HttpParams();
+    if (minRating != null) params = params.set('minRating', minRating);
+    if (maxRating != null) params = params.set('maxRating', maxRating);
+    if (limit != null) params = params.set('limit', limit);
+    return this.http.get<CoachBrilliant[]>(`${this.baseUrl}/coach/brilliants`, { params });
+  }
+
+  compareCoachInsights(
+    from: string,
+    to: string,
+    minRating?: number | null,
+    maxRating?: number | null,
+    trendDays?: number,
+  ): Observable<CoachCompare> {
+    let params = new HttpParams().set('from', from).set('to', to);
+    if (minRating != null) params = params.set('minRating', minRating);
+    if (maxRating != null) params = params.set('maxRating', maxRating);
+    if (trendDays != null) params = params.set('trendDays', trendDays);
+    return this.http.get<CoachCompare>(`${this.baseUrl}/coach/compare`, { params });
+  }
+
+  getCoachTraining(
+    date?: string | null,
+    minRating?: number | null,
+    maxRating?: number | null,
+  ): Observable<CoachTrainingPlan> {
+    let params = new HttpParams();
+    if (date) params = params.set('date', date);
+    if (minRating != null) params = params.set('minRating', minRating);
+    if (maxRating != null) params = params.set('maxRating', maxRating);
+    return this.http.get<CoachTrainingPlan>(`${this.baseUrl}/coach/training`, { params });
+  }
+
+  completeCoachDrill(
+    drillId: string,
+    date?: string | null,
+    minRating?: number | null,
+    maxRating?: number | null,
+  ): Observable<CoachTrainingPlan> {
+    return this.http.post<CoachTrainingPlan>(`${this.baseUrl}/coach/training/complete`, {
+      drillId,
+      date: date ?? null,
+      minRating: minRating ?? null,
+      maxRating: maxRating ?? null,
+    });
+  }
+
   getCoachNarrative(
     minRating?: number | null,
     maxRating?: number | null,
@@ -138,6 +194,20 @@ export class CoachApiService {
     if (maxRating != null) params = params.set('maxRating', maxRating);
     if (date) params = params.set('date', date);
     return this.http.get<CoachNarrative>(`${this.baseUrl}/coach/narrative`, { params });
+  }
+
+  askCoachFollowUp(
+    question: string,
+    date?: string | null,
+    minRating?: number | null,
+    maxRating?: number | null,
+  ): Observable<CoachFollowUp> {
+    return this.http.post<CoachFollowUp>(`${this.baseUrl}/coach/narrative/follow-up`, {
+      question,
+      date: date ?? null,
+      minRating: minRating ?? null,
+      maxRating: maxRating ?? null,
+    });
   }
 
   startPracticeGame(rating: number, color: 'white' | 'black'): Observable<PracticeGame> {

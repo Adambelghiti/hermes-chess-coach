@@ -1,0 +1,112 @@
+.training-plan {
+  margin: 1.5rem 0;
+
+  header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+
+    h2 {
+      margin: 0 0 0.25rem;
+      font-size: 1.1rem;
+    }
+
+    .muted {
+      margin: 0;
+      color: var(--text-muted);
+    }
+  }
+
+  .streak {
+    display: flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    padding: 0.5rem 0.75rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+
+    strong {
+      font-size: 1.4rem;
+      color: var(--accent);
+    }
+
+    .muted {
+      color: var(--text-muted);
+      font-size: 0.8rem;
+    }
+  }
+
+  .drills {
+    list-style: none;
+    margin: 1rem 0 0;
+    padding: 0;
+    display: grid;
+    gap: 0.75rem;
+
+    li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.85rem 1rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+
+      &.done {
+        border-color: var(--accent);
+        background: var(--surface-2);
+      }
+    }
+
+    .drill-copy {
+      min-width: 0;
+
+      .label {
+        font-weight: 700;
+      }
+
+      p {
+        margin: 0.2rem 0 0;
+        color: var(--text-muted);
+      }
+
+      .meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.6rem;
+        font-size: 0.78rem;
+      }
+    }
+
+    button {
+      flex-shrink: 0;
+      padding: 0.5rem 0.9rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--accent);
+      color: #16210c;
+      font-weight: 600;
+      cursor: pointer;
+
+      &:disabled {
+        cursor: default;
+        opacity: 0.6;
+      }
+    }
+  }
+}
+
+@media (max-width: 640px) {
+  .training-plan .drills li {
+    flex-direction: column;
+    align-items: stretch;
+
+    button {
+      width: 100%;
+    }
+  }
+}

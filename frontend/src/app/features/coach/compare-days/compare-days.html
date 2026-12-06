@@ -1,0 +1,50 @@
+@if (compare(); as data) {
+  <section class="compare">
+    <header class="compare-head">
+      <div>
+        <h2>Compare two days</h2>
+        <p class="muted">Same filters, side by side. Green means the newer day is better.</p>
+      </div>
+      <span class="range">{{ data.from }} → {{ data.to }}</span>
+    </header>
+
+    <div class="compare-grid">
+      <div class="day-column">
+        <h3>{{ data.from }}</h3>
+        <p class="muted">{{ data.fromInsights.games }} games · {{ data.fromInsights.flaggedMoves }} flagged</p>
+      </div>
+      <div class="day-column">
+        <h3>{{ data.to }}</h3>
+        <p class="muted">{{ data.toInsights.games }} games · {{ data.toInsights.flaggedMoves }} flagged</p>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Metric</th>
+          <th scope="col">{{ data.from }}</th>
+          <th scope="col">{{ data.to }}</th>
+          <th scope="col">Change</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (item of rows(); track item.label) {
+          <tr>
+            <th scope="row">{{ item.label }}</th>
+            <td>{{ item.from ?? '—' }}</td>
+            <td>{{ item.to ?? '—' }}</td>
+            <td [class]="deltaClass(item)">
+              {{ item.delta == null ? '—' : (item.delta > 0 ? '+' : '') + item.delta }}
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </section>
+} @else {
+  <div class="empty-state">
+    <h2>Compare two days</h2>
+    <p class="muted">Pick a second date to compare against the selected day.</p>
+  </div>
+}

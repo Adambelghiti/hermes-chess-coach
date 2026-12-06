@@ -1,11 +1,15 @@
 package com.hermeschesscoach.service;
 
 import com.hermeschesscoach.dto.CoachCount;
+import com.hermeschesscoach.dto.CoachBrilliant;
 import com.hermeschesscoach.dto.CoachDailySummary;
 import com.hermeschesscoach.dto.CoachInsightsResponse;
 import com.hermeschesscoach.dto.CoachOpeningInsight;
+import com.hermeschesscoach.dto.CoachOpeningReport;
 import com.hermeschesscoach.dto.CoachPhaseInsight;
 import com.hermeschesscoach.dto.CoachRadarMetric;
+import com.hermeschesscoach.dto.CoachSessionReport;
+import com.hermeschesscoach.dto.CoachTimeClassSplit;
 import com.hermeschesscoach.dto.CoachTrendPoint;
 import com.hermeschesscoach.dto.CoachWorstGame;
 import com.hermeschesscoach.model.CoachDataset;
@@ -16,6 +20,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -30,6 +35,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 /** Turns the persisted coach dataset into mistake hotspots and a daily report. */
 @Service
@@ -141,7 +147,59 @@ public class CoachInsightsService {
                 patterns(flagged),
                 trend(trendStart, date, windowGames),
                 radar(baselineFlagged),
-                requestedTrendDays);
+                requestedTrendDays,
+                repertoire(windowGames),
+                sessions(windowGames));
+    }
+
+    /** Brilliant moves across the dataset, newest first, for the replay gallery. */
+    public List<CoachBrilliant> brilliants(CoachDataset dataset, Integer minRating,
+            Integer maxRating, Integer requestedLimit) {
+        if (minRating != null && maxRating != null && minRating > maxRating) {
+            throw new IllegalArgumentException("minRating must not exceed maxRating");
+        }
+        int limit = requestedLimit == null ? 50 : requestedLimit;
+        if (limit < 1 || limit > 100) {
+            throw new IllegalArgumentException("Brilliant limit must be between 1 and 100");
+        }
+        List<CoachBrilliant> brilliants = new ArrayList<>();
+        for (CoachGameRecord game : dataset.games()) {
+            if (!inRatingRange(game, minRating, maxRating)) {
+                continue;
+            }
+            for (var move : game.brilliantGallery()) {
+                brilliants.add(new CoachBrilliant(
+                        game.url(),
+                        game.account(),
+                        game.color(),
+                        game.opponent(),
+                        game.opponentRating(),
+                        game.result(),
+                        game.playedAt(),
+                        game.timeClass(),
+                        move.moveNumber(),
+                        move.ply(),
+                        move.san(),
+                        move.uci(),
+                        move.beforeFen(),
+                        move.afterFen(),
+                        move.bestMove(),
+                        move.centipawns(),
+                        move.mateIn(),
+                        move.sacrificeValue(),
+                        move.reason()));
+            }
+        }
+        return brilliants.stream()
+                .sorted(Comparator.comparing(
+                        (CoachBrilliant brilliant) -> brilliant.playedAt() == null
+                                ? ""
+                                : brilliant.playedAt()).reversed()
+                        .thenComparing(CoachBrilliant::gameUrl,
+                                Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparingInt(CoachBrilliant::moveNumber))
+                .limit(limit)
+                .toList();
     }
 
     private List<CoachTrendPoint> trend(LocalDate start, LocalDate end,
@@ -188,8 +246,179 @@ public class CoachInsightsService {
         return points;
     }
 
-    private boolean inRatingRange(CoachGameRecord game, Integer minRating, Integer maxRating) {
-        if (minRating == null && maxRating == null) {
+    private List<CoachOpeningReport> repertoire(List<CoachGameRecord> games) {        Map<String, OpeningReportAccumulator> groups = new LinkedHashMap<>();
+        for (CoachGameRecord game : games) {
+            String eco = blank(game.eco()) ? "—" : game.eco();
+            String name = blank(game.opening()) ? "Unknown opening" : game.opening();
+            String color = blank(game.color()) ? "UNKNOWN" : game.color();
+            groups.computeIfAbsent(eco + "|" + name + "|" + color,
+                    key -> new OpeningReportAccumulator(eco, name, color)).add(game);
+        }
+        return groups.values().stream()
+                .sorted(Comparator
+                        .comparingInt((OpeningReportAccumulator group) -> group.losses).reversed()
+                        .thenComparingDouble(OpeningReportAccumulator::winRate)
+                        .thenComparing(group -> group.name))
+                .limit(12)
+                .map(OpeningReportAccumulator::report)
+                .toList();
+    }
+
+    private CoachSessionReport sessions(List<CoachGameRecord> games) {
+        List<GameMoment> moments = games.stream()
+                .map(game -> new GameMoment(game, playedInstant(game.playedAt())))
+                .filter(moment -> moment.instant() != null)
+                .sorted(Comparator.comparing(GameMoment::instant))
+                .toList();
+
+        Map<String, TimeClassAccumulator> byClass = new LinkedHashMap<>();
+        for (CoachGameRecord game : games) {
+            String key = blank(game.timeClass())
+                    ? "unknown"
+                    : game.timeClass().trim().toLowerCase(Locale.ROOT);
+            byClass.computeIfAbsent(key, TimeClassAccumulator::new).add(game);
+        }
+        List<CoachTimeClassSplit> timeClasses = byClass.values().stream()
+                .sorted(Comparator.comparingInt(TimeClassAccumulator::games).reversed()
+                        .thenComparing(TimeClassAccumulator::timeClass))
+                .map(TimeClassAccumulator::split)
+                .toList();
+
+        String[] buckets = {"00-05", "06-11", "12-17", "18-23"};
+        int[] bucketCounts = new int[buckets.length];
+        for (GameMoment moment : moments) {
+            int hour = moment.instant().atZone(zone).getHour();
+            bucketCounts[Math.min(hour / 6, buckets.length - 1)]++;
+        }
+        List<CoachCount> timeOfDay = IntStream.range(0, buckets.length)
+                .mapToObj(index -> new CoachCount(
+                        buckets[index], bucketLabel(buckets[index]), bucketCounts[index]))
+                .toList();
+
+        int sessions = 0;
+        long totalMinutes = 0;
+        Instant sessionStart = null;
+        Instant previous = null;
+        for (GameMoment moment : moments) {
+            if (previous == null
+                    || Duration.between(previous, moment.instant()).toMinutes() > 30) {
+                if (sessionStart != null) {
+                    totalMinutes += Math.max(0, Duration.between(sessionStart, previous).toMinutes());
+                }
+                sessions++;
+                sessionStart = moment.instant();
+            }
+            previous = moment.instant();
+        }
+        if (sessionStart != null) {
+            totalMinutes += Math.max(0, Duration.between(sessionStart, previous).toMinutes());
+        }
+        double averageSessionMinutes = sessions == 0
+                ? 0
+                : round1((double) totalMinutes / sessions);
+
+        int currentLossStreak = 0;
+        int longestLossStreak = 0;
+        int afterThreeBlunders = 0;
+        int afterThreeMoves = 0;
+        int totalBlunders = 0;
+        int totalMoves = 0;
+        for (GameMoment moment : moments) {
+            CoachGameRecord game = moment.game();
+            int moves = game.moveCount();
+            int blunders = count(game.flaggedMoves(), "BLUNDER");
+            totalBlunders += blunders;
+            totalMoves += moves;
+            if (currentLossStreak >= 3) {
+                afterThreeBlunders += blunders;
+                afterThreeMoves += moves;
+            }
+            if (outcome(game.result()) == Outcome.LOSS) {
+                currentLossStreak++;
+                longestLossStreak = Math.max(longestLossStreak, currentLossStreak);
+            } else {
+                currentLossStreak = 0;
+            }
+        }
+
+        Double overall = totalMoves == 0
+                ? null
+                : round1(totalBlunders * 100.0 / totalMoves);
+        Double afterThree = afterThreeMoves == 0
+                ? null
+                : round1(afterThreeBlunders * 100.0 / afterThreeMoves);
+
+        return new CoachSessionReport(
+                timeClasses,
+                timeOfDay,
+                sessions,
+                averageSessionMinutes,
+                longestLossStreak,
+                afterThree,
+                overall,
+                tiltInsight(longestLossStreak, afterThree, overall));
+    }
+
+    private String bucketLabel(String bucket) {
+        return switch (bucket) {
+            case "00-05" -> "00:00–05:59";
+            case "06-11" -> "06:00–11:59";
+            case "12-17" -> "12:00–17:59";
+            default -> "18:00–23:59";
+        };
+    }
+
+    private String tiltInsight(int longestLossStreak, Double afterThree, Double overall) {
+        if (afterThree != null && overall != null && overall > 0
+                && afterThree >= overall * 1.5) {
+            return "You blunder " + afterThree + " per 100 moves after three losses, vs "
+                    + overall + " overall.";
+        }
+        if (longestLossStreak >= 3) {
+            return "Longest loss streak: " + longestLossStreak
+                    + " games. Watch for tilt before queuing again.";
+        }
+        return "No clear tilt signal in this window.";
+    }
+
+    private Instant playedInstant(String playedAt) {
+        if (blank(playedAt)) {
+            return null;
+        }
+        String value = playedAt.trim();
+        try {
+            return Instant.parse(value);
+        } catch (DateTimeParseException ignored) {
+            // Try an offset or a plain date below.
+        }
+        try {
+            return OffsetDateTime.parse(value).toInstant();
+        } catch (DateTimeParseException ignored) {
+            // Fall through to a date-only value.
+        }
+        try {
+            return LocalDate.parse(value).atStartOfDay(zone).toInstant();
+        } catch (DateTimeParseException ignored) {
+            return null;
+        }
+    }
+
+    private static Outcome outcome(String result) {
+        if (result == null) {
+            return Outcome.LOSS;
+        }
+        String value = result.trim().toLowerCase(Locale.ROOT);
+        if ("win".equals(value)) {
+            return Outcome.WIN;
+        }
+        if (Set.of("agreed", "draw", "repetition", "insufficient", "50move", "stalemate",
+                "timevsinsufficient").contains(value)) {
+            return Outcome.DRAW;
+        }
+        return Outcome.LOSS;
+    }
+
+    private boolean inRatingRange(CoachGameRecord game, Integer minRating, Integer maxRating) {        if (minRating == null && maxRating == null) {
             return true;
         }
         Integer rating = game.opponentRating();
@@ -319,7 +548,7 @@ public class CoachInsightsService {
                 && square.charAt(0) <= 'd';
     }
 
-    private double round1(double value) {
+    private static double round1(double value) {
         return Math.round(value * 10.0) / 10.0;
     }
 
@@ -461,6 +690,127 @@ public class CoachInsightsService {
         private OpeningAccumulator(String eco, String name) {
             this.eco = eco;
             this.name = name;
+        }
+    }
+
+    private enum Outcome { WIN, DRAW, LOSS }
+
+    private record GameMoment(CoachGameRecord game, Instant instant) {}
+
+    private static final class OpeningReportAccumulator {
+        private final String eco;
+        private final String name;
+        private final String color;
+        private int games;
+        private int wins;
+        private int losses;
+        private int draws;
+        private int mistakes;
+        private int blunders;
+        private int moves;
+        private int cplSamples;
+        private double cplTotal;
+
+        private OpeningReportAccumulator(String eco, String name, String color) {
+            this.eco = eco;
+            this.name = name;
+            this.color = color;
+        }
+
+        private void add(CoachGameRecord game) {
+            games++;
+            moves += game.moveCount();
+            switch (outcome(game.result())) {
+                case WIN -> wins++;
+                case DRAW -> draws++;
+                default -> losses++;
+            }
+            if (game.averageCentipawnLoss() != null) {
+                cplTotal += game.averageCentipawnLoss();
+                cplSamples++;
+            }
+            for (CoachFlaggedMove move : game.flaggedMoves()) {
+                if ("MISTAKE".equals(move.classification())) {
+                    mistakes++;
+                } else if ("BLUNDER".equals(move.classification())) {
+                    blunders++;
+                }
+            }
+        }
+
+        private double winRate() {
+            return games == 0 ? 0 : round1(wins * 100.0 / games);
+        }
+
+        private CoachOpeningReport report() {
+            Double averageCpl = cplSamples == 0
+                    ? null
+                    : round1(cplTotal / cplSamples);
+            Double per100 = moves == 0
+                    ? null
+                    : round1((mistakes + blunders) * 100.0 / moves);
+            return new CoachOpeningReport(eco, name, color, games, wins, losses, draws,
+                    winRate(), averageCpl, mistakes, blunders, per100);
+        }
+    }
+
+    private static final class TimeClassAccumulator {
+        private final String timeClass;
+        private int games;
+        private int wins;
+        private int losses;
+        private int draws;
+        private int mistakes;
+        private int blunders;
+        private int moves;
+        private int cplSamples;
+        private double cplTotal;
+
+        private TimeClassAccumulator(String timeClass) {
+            this.timeClass = timeClass;
+        }
+
+        private void add(CoachGameRecord game) {
+            games++;
+            moves += game.moveCount();
+            switch (outcome(game.result())) {
+                case WIN -> wins++;
+                case DRAW -> draws++;
+                default -> losses++;
+            }
+            if (game.averageCentipawnLoss() != null) {
+                cplTotal += game.averageCentipawnLoss();
+                cplSamples++;
+            }
+            for (CoachFlaggedMove move : game.flaggedMoves()) {
+                if ("MISTAKE".equals(move.classification())) {
+                    mistakes++;
+                } else if ("BLUNDER".equals(move.classification())) {
+                    blunders++;
+                }
+            }
+        }
+
+        private int games() {
+            return games;
+        }
+
+        private String timeClass() {
+            return timeClass;
+        }
+
+        private CoachTimeClassSplit split() {
+            double winRate = games == 0
+                    ? 0
+                    : round1(wins * 100.0 / games);
+            Double averageCpl = cplSamples == 0
+                    ? null
+                    : round1(cplTotal / cplSamples);
+            Double per100 = moves == 0
+                    ? null
+                    : round1((mistakes + blunders) * 100.0 / moves);
+            return new CoachTimeClassSplit(timeClass, games, wins, losses, draws,
+                    winRate, averageCpl, per100);
         }
     }
 }

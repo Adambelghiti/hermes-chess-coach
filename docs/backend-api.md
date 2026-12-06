@@ -39,8 +39,13 @@ JSON dataset; `CoachInsightsService` builds the daily report and weakness radar;
 | GET `/api/coach/accounts` | configured accounts, per-account game/flag counts and refresh snapshot |
 | POST `/api/coach/refresh` | 202 refresh snapshot; starts the background import |
 | GET `/api/coach/refresh` | current refresh snapshot |
-| GET `/api/coach/insights?minRating=&maxRating=&date=` | daily report, radar and mistake hotspots; `date` defaults to the previous day |
-| GET `/api/coach/narrative?minRating=&maxRating=&date=` | short coaching note plus drills; `source` is `AI` or `RULE_BASED` |
+| GET `/api/coach/insights?minRating=&maxRating=&date=&trendDays=` | daily report, radar, opening repertoire, session/tilt and mistake hotspots; `date` defaults to the previous day |
+| GET `/api/coach/brilliants?minRating=&maxRating=&limit=` | brilliant moves with replay evidence, newest first |
+| GET `/api/coach/compare?from=&to=&minRating=&maxRating=&trendDays=` | two full insights reports for side-by-side comparison |
+| GET `/api/coach/training?date=&minRating=&maxRating=` | drill plan with streaks and next-day radar shares |
+| POST `/api/coach/training/complete` | record `{drillId,date,minRating,maxRating}`; returns the refreshed plan |
+| GET `/api/coach/narrative?minRating=&maxRating=&date=` | short coaching note, drills and trailing-week comparison; `source` is `AI` or `RULE_BASED` |
+| POST `/api/coach/narrative/follow-up` | constrained `{question,date,minRating,maxRating}` answer over aggregate stats |
 | POST `/api/coach/practice/games` | 201 practice game for `{rating,color}` |
 | GET `/api/coach/practice/games/{id}` | current practice position and move list |
 | POST `/api/coach/practice/games/{id}/moves` | play `{uci}`; returns your verdict and the engine reply |
@@ -61,14 +66,19 @@ as reviews (`INVALID_REQUEST`, `PLAYER_NOT_FOUND`, `UPSTREAM_UNAVAILABLE`,
 
 Coach endpoints analyse only the accounts named by `COACH_ACCOUNTS` (at most
 two, from the environment), persist their flagged moves as JSON, and offer
-multi-day trends, personal puzzles and unrated practice games with live move
-feedback. A refresh imports the **previous day** in `COACH_TIME_ZONE` and can
-run on a schedule. Refresh is asynchronous: keep polling
+multi-day trends, opening/session reports, personal puzzles, a training tracker,
+a brilliant gallery, day comparison and unrated practice games with live move
+feedback. Data is scoped to the authenticated bearer-token principal; one token
+cannot read or mutate another owner's dataset, puzzles, training history or
+practice games. A refresh imports the **previous day** in `COACH_TIME_ZONE` and
+can run on a schedule. Refresh is asynchronous: keep polling
 `GET /api/coach/refresh` while `state` is `RUNNING`, then reload accounts and
 insights. Practice and puzzle moves are UCI, for example `{ "uci": "e2e4" }`.
-Coach errors use `INVALID_REQUEST` (400), `NOT_FOUND` (404), `COACH_NOT_READY`
-(409) and `COACH_UNAVAILABLE` (503). See [coach](coach.md) for configuration,
-limits and the persisted schema.
+With `COACH_DEMO_ENABLED=true`, usernames are aliased and every mutating coach
+endpoint returns 403 `DEMO_READ_ONLY`. Coach errors use `INVALID_REQUEST` (400),
+`NOT_FOUND` (404), `COACH_NOT_READY` (409), `DEMO_READ_ONLY` (403) and
+`COACH_UNAVAILABLE` (503). See [coach](coach.md) for configuration, limits and
+the persisted schema.
 
 The insights response adds `date`, `daily` and `radar` to the existing hotspot
 buckets:

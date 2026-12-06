@@ -14,6 +14,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -255,6 +256,85 @@ class CoachInsightsServiceTest {
         assertEquals(80.0, result.trend().getLast().averageCentipawnLoss(), 0.001);
         assertEquals(0, result.baselineRadar().stream()
                 .mapToInt(CoachRadarMetric::count).sum());
+    }
+
+    @Test
+    void shouldReportOpeningResultsByColourOverTheWindow() {
+        CoachDataset window = new CoachDataset("2026-01-02T00:00:00Z", List.of(
+                new CoachGameRecord("https://chess.com/1", "alice", "WHITE", 1200, "a", "WIN",
+                        "2026-01-01T10:00:00Z", "C20", "King's Pawn Game", 40,
+                        List.of(flagged(1, 1, "WHITE", "Qh5", "MISTAKE", "OPENING", "QUEEN", "h5",
+                                List.of("QUEEN_EARLY"))),
+                        0, 30.0, CoachGameRecord.CURRENT_METRICS_VERSION, "blitz", List.of()),
+                new CoachGameRecord("https://chess.com/2", "alice", "WHITE", 1300, "b", "checkmated",
+                        "2026-01-01T11:00:00Z", "C20", "King's Pawn Game", 40,
+                        List.of(flagged(2, 1, "WHITE", "Qh5", "BLUNDER", "OPENING", "QUEEN", "h5",
+                                List.of("HANGING_PIECE"))),
+                        0, 50.0, CoachGameRecord.CURRENT_METRICS_VERSION, "blitz", List.of()),
+                new CoachGameRecord("https://chess.com/3", "alice", "BLACK", 1500, "c", "agreed",
+                        "2025-12-31T10:00:00Z", "D00", "Queen's Pawn Game", 20,
+                        List.of(), 0, 40.0, CoachGameRecord.CURRENT_METRICS_VERSION, "rapid",
+                        List.of())));
+
+        CoachInsightsResponse result = service.build(window, List.of("alice"), null, null);
+
+        assertEquals(2, result.repertoire().size());
+        var white = result.repertoire().stream()
+                .filter(report -> report.eco().equals("C20")).findFirst().orElseThrow();
+        assertEquals("WHITE", white.color());
+        assertEquals(2, white.games());
+        assertEquals(1, white.wins());
+        assertEquals(1, white.losses());
+        assertEquals(50.0, white.winRate(), 0.001);
+        assertEquals(40.0, white.averageCpl(), 0.001);
+        assertEquals(2, white.mistakes() + white.blunders());
+        assertEquals(2.5, white.mistakesPer100Moves(), 0.001);
+
+        var black = result.repertoire().stream()
+                .filter(report -> report.eco().equals("D00")).findFirst().orElseThrow();
+        assertEquals("BLACK", black.color());
+        assertEquals(1, black.draws());
+        assertEquals(0.0, black.winRate(), 0.001);
+    }
+
+    @Test
+    void shouldSplitByTimeClassAndFlagTiltAfterThreeLosses() {
+        CoachDataset window = new CoachDataset("2026-01-02T00:00:00Z", List.of(
+                timedGame("2026-01-01T10:00:00Z", "https://chess.com/1", "WIN", 0),
+                timedGame("2026-01-01T10:10:00Z", "https://chess.com/2", "checkmated", 1),
+                timedGame("2026-01-01T10:20:00Z", "https://chess.com/3", "resigned", 1),
+                timedGame("2026-01-01T10:30:00Z", "https://chess.com/4", "timeout", 1),
+                timedGame("2026-01-01T10:40:00Z", "https://chess.com/5", "checkmated", 4),
+                timedGame("2026-01-01T10:50:00Z", "https://chess.com/6", "WIN", 0)));
+
+        CoachInsightsResponse result = service.build(window, List.of("alice"), null, null);
+        var sessions = result.sessions();
+
+        assertEquals(1, sessions.sessions());
+        assertEquals(50.0, sessions.averageSessionMinutes(), 0.001);
+        assertEquals(4, sessions.longestLossStreak());
+        assertEquals(1, sessions.timeClasses().size());
+        assertEquals("blitz", sessions.timeClasses().getFirst().timeClass());
+        assertEquals(6, sessions.timeClasses().getFirst().games());
+        assertEquals(33.3, sessions.timeClasses().getFirst().winRate(), 0.001);
+        assertEquals(6, sessions.timeOfDay().stream()
+                .filter(bucket -> bucket.key().equals("06-11"))
+                .findFirst().orElseThrow().count());
+        assertEquals(5.0, sessions.blunderRateAfterThreeLosses(), 0.001);
+        assertEquals(2.9, sessions.overallBlunderRate(), 0.001);
+        assertTrue(sessions.insight().contains("after three losses"));
+    }
+
+    private static CoachGameRecord timedGame(String playedAt, String url, String result,
+            int blunders) {
+        List<CoachFlaggedMove> flagged = new ArrayList<>();
+        for (int index = 0; index < blunders; index++) {
+            flagged.add(flagged(index + 1, index + 1, "WHITE", "Qh5", "BLUNDER",
+                    "OPENING", "QUEEN", "h5", List.of("HANGING_PIECE")));
+        }
+        return new CoachGameRecord(url, "alice", "WHITE", 1200, "opponent", result,
+                playedAt, "C20", "King's Pawn Game", 40, flagged, 0, 40.0,
+                CoachGameRecord.CURRENT_METRICS_VERSION, "blitz", List.of());
     }
 
     private static CoachGameRecord game(String playedAt, String url, String account, String color,

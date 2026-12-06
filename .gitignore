@@ -8,6 +8,11 @@ frontend/dist/
 frontend/.angular/
 frontend/coverage/
 
+# Playwright
+frontend/playwright-report/
+frontend/test-results/
+frontend/blob-report/
+
 # IDE
 .idea/
 .vscode/

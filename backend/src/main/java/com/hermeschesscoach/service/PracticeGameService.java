@@ -54,13 +54,18 @@ public class PracticeGameService {
     }
 
     public synchronized PracticeGameResponse start(Integer rating, String color) {
+        return start(CoachOwner.DEFAULT, rating, color);
+    }
+
+    public synchronized PracticeGameResponse start(String owner, Integer rating, String color) {
+        String normalizedOwner = CoachOwner.normalize(owner);
         int resolvedRating = rating == null ? 1200 : rating;
         if (resolvedRating < MIN_RATING || resolvedRating > MAX_RATING) {
             throw new IllegalArgumentException("Practice rating must be between 400 and 2800");
         }
         Side player = parseColor(color);
         Game game = new Game(UUID.randomUUID().toString(), player, resolvedRating);
-        games.put(game.id, game);
+        games.put(key(normalizedOwner, game.id), game);
         while (games.size() > MAX_GAMES) {
             games.remove(games.keySet().iterator().next());
         }
@@ -72,7 +77,11 @@ public class PracticeGameService {
     }
 
     public synchronized PracticeGameResponse play(String id, String uci) {
-        Game game = require(id);
+        return play(CoachOwner.DEFAULT, id, uci);
+    }
+
+    public synchronized PracticeGameResponse play(String owner, String id, String uci) {
+        Game game = require(owner, id);
         if (!"ACTIVE".equals(game.status)) {
             throw new IllegalArgumentException("This practice game is finished");
         }
@@ -111,7 +120,11 @@ public class PracticeGameService {
     }
 
     public synchronized PracticeGameResponse resign(String id) {
-        Game game = require(id);
+        return resign(CoachOwner.DEFAULT, id);
+    }
+
+    public synchronized PracticeGameResponse resign(String owner, String id) {
+        Game game = require(owner, id);
         if (!"ACTIVE".equals(game.status)) {
             throw new IllegalArgumentException("This practice game is finished");
         }
@@ -121,7 +134,11 @@ public class PracticeGameService {
     }
 
     public synchronized PracticeGameResponse get(String id) {
-        return snapshot(require(id), null);
+        return get(CoachOwner.DEFAULT, id);
+    }
+
+    public synchronized PracticeGameResponse get(String owner, String id) {
+        return snapshot(require(owner, id), null);
     }
 
     /** Lower ratings get a shallower search, which is a deliberately simple strength proxy. */
@@ -225,12 +242,17 @@ public class PracticeGameService {
                 List.copyOf(game.moves));
     }
 
-    private Game require(String id) {
-        Game game = id == null ? null : games.get(id);
+    private Game require(String owner, String id) {
+        String key = id == null ? null : key(CoachOwner.normalize(owner), id);
+        Game game = key == null ? null : games.get(key);
         if (game == null) {
             throw new NoSuchElementException("Practice game not found");
         }
         return game;
+    }
+
+    private static String key(String owner, String id) {
+        return owner + "\u0000" + id;
     }
 
     private String normalizeUci(String uci) {

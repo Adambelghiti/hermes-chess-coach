@@ -5,10 +5,12 @@ Stockfish reviews, Chess.com-inspired move classifications and player statistics
 with an Angular frontend for imports, review and dashboards. The coach feature
 analyses only two configured Chess.com accounts, reports the previous day's
 games, brilliants and worst average-CPL game, tracks 7/30-day trends against a
-baseline radar, turns your own mistakes into spaced-repetition puzzles, offers an
-optional local-AI training plan, refreshes daily on a schedule with optional
+baseline radar, reports opening repertoire and session/tilt patterns, tracks a
+daily training streak, turns your own mistakes into spaced-repetition puzzles,
+offers an optional local-AI training plan with constrained follow-ups, replays
+brilliants, compares two days, refreshes daily on a schedule with optional
 Discord/Telegram/webhook/email summaries, and runs unrated practice games with
-live move feedback.
+live move feedback. A read-only demo mode can serve cached, anonymised data.
 
 ## Backend guides
 
@@ -25,6 +27,10 @@ Run tests: `cd backend` then `./mvnw clean verify` (Windows: `./mvnw.cmd clean v
 Install Stockfish and set `STOCKFISH_PATH` to enable real-engine tests. Starting
 the application requires `HERMES_AUTH_TOKENS` unless you activate the explicit
 `dev` profile, which prints a random, process-only bearer token at startup:
+
+Frontend unit tests and build: `cd frontend`, `npm ci`, `npm test -- --watch=false`
+and `npm run build`. End-to-end tests use Playwright against the real Angular app
+with a stubbed coach API: `npm run e2e:install` once, then `npm run e2e`.
 
 ```powershell
 cd backend

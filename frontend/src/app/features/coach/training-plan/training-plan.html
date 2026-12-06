@@ -1,0 +1,53 @@
+<section class="training-plan" aria-labelledby="training-heading">
+  <header>
+    <div>
+      <h2 id="training-heading">Training plan</h2>
+      <p class="muted">
+        Tick off a drill to build a streak. The next-day radar shows whether that focus moved.
+      </p>
+    </div>
+    @if (plan(); as current) {
+      <div class="streak" [attr.aria-label]="current.streak + ' day training streak'">
+        <strong>{{ current.streak }}</strong>
+        <span>day streak</span>
+        <span class="muted">
+          {{ current.completedToday }}/{{ current.drills.length }} today · best {{ current.longestStreak }}
+        </span>
+      </div>
+    }
+  </header>
+
+  @if (!plan()) {
+    <p class="muted">No training plan for this day yet.</p>
+  } @else if (plan(); as current) {
+    <ul class="drills">
+      @for (drill of current.drills; track drill.id) {
+        <li [class.done]="drill.completedToday">
+          <div class="drill-copy">
+            <span class="label">{{ drill.label }}</span>
+            <p>{{ drill.description }}</p>
+            <p class="meta">
+              @if (drill.currentShare !== null) {
+                <span>Today {{ drill.currentShare }}%</span>
+              }
+              @if (drill.nextDayShare !== null) {
+                <span>Next day {{ drill.nextDayShare }}%</span>
+              }
+              @if (drill.completions > 0) {
+                <span>{{ drill.completions }} completed</span>
+              }
+            </p>
+          </div>
+          <button
+            type="button"
+            [disabled]="drill.completedToday || busy()"
+            [attr.aria-label]="'Mark ' + drill.label + ' complete'"
+            (click)="complete.emit(drill.id)"
+          >
+            {{ drill.completedToday ? 'Done' : 'Mark done' }}
+          </button>
+        </li>
+      }
+    </ul>
+  }
+</section>

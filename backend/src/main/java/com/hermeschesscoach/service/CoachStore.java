@@ -20,6 +20,11 @@ import java.nio.file.StandardCopyOption;
  * Small JSON persistence for the coach dataset. Keeps the project database-free
  * while surviving restarts. Writes go through a temporary file so a crash never
  * leaves a half-written dataset behind.
+ *
+ * <p>Datasets are scoped per owner: each authenticated caller gets its own
+ * {@code <owner>/dataset.json}. Data written before ownership lived at the data
+ * directory root; a new owner reads that legacy file once and then saves its own
+ * copy, so an upgrade never loses the existing analysis.</p>
  */
 @Service
 public class CoachStore {
@@ -38,7 +43,16 @@ public class CoachStore {
     }
 
     public CoachDataset load() {
-        Path file = dataDirectory.resolve(FILE);
+        return load(CoachOwner.DEFAULT);
+    }
+
+    public CoachDataset load(String owner) {
+        String normalized = CoachOwner.normalize(owner);
+        Path file = file(normalized);
+        if (!Files.isRegularFile(file) && !CoachOwner.DEFAULT.equals(normalized)) {
+            // One-time read of the pre-ownership dataset.
+            file = dataDirectory.resolve(FILE);
+        }
         if (!Files.isRegularFile(file)) {
             return CoachDataset.empty();
         }
@@ -53,10 +67,16 @@ public class CoachStore {
     }
 
     public synchronized void save(CoachDataset dataset) {
+        save(CoachOwner.DEFAULT, dataset);
+    }
+
+    public synchronized void save(String owner, CoachDataset dataset) {
+        String normalized = CoachOwner.normalize(owner);
         try {
-            Files.createDirectories(dataDirectory);
-            Path file = dataDirectory.resolve(FILE);
-            Path temporary = dataDirectory.resolve(FILE + ".tmp");
+            Path directory = directory(normalized);
+            Files.createDirectories(directory);
+            Path file = directory.resolve(FILE);
+            Path temporary = directory.resolve(FILE + ".tmp");
             mapper.writeValue(temporary, dataset);
             try {
                 Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING,
@@ -67,5 +87,13 @@ public class CoachStore {
         } catch (IOException error) {
             throw new UncheckedIOException("Unable to persist the coach dataset", error);
         }
+    }
+
+    private Path directory(String owner) {
+        return CoachOwner.DEFAULT.equals(owner) ? dataDirectory : dataDirectory.resolve(owner);
+    }
+
+    private Path file(String owner) {
+        return directory(owner).resolve(FILE);
     }
 }

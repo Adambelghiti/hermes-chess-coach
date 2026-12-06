@@ -87,4 +87,17 @@ class PracticeGameServiceTest {
         assertTrue(service.depthForRating(1200) < service.depthForRating(2000));
         assertEquals(12, service.depthForRating(2800));
     }
+
+    @Test
+    void shouldKeepPracticeGamesPrivateToTheirOwner() {
+        PracticeGameResponse started = service.start("alice", 1200, "white");
+
+        assertEquals(started.id(), service.get("alice", started.id()).id());
+        assertThrows(java.util.NoSuchElementException.class,
+                () -> service.get("bob", started.id()));
+        assertThrows(java.util.NoSuchElementException.class,
+                () -> service.play("bob", started.id(), "e2e4"));
+        assertThrows(java.util.NoSuchElementException.class,
+                () -> service.resign("bob", started.id()));
+    }
 }

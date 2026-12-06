@@ -256,6 +256,92 @@ export interface CoachPuzzle {
   due: boolean;
 }
 
+export interface CoachOpeningReport {
+  eco: string;
+  name: string;
+  color: string;
+  games: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  winRate: number;
+  averageCpl: number | null;
+  mistakes: number;
+  blunders: number;
+  mistakesPer100Moves: number | null;
+}
+
+export interface CoachTimeClassSplit {
+  timeClass: string;
+  games: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  winRate: number;
+  averageCpl: number | null;
+  mistakesPer100Moves: number | null;
+}
+
+export interface CoachSessionReport {
+  timeClasses: CoachTimeClassSplit[];
+  timeOfDay: CoachCount[];
+  sessions: number;
+  averageSessionMinutes: number;
+  longestLossStreak: number;
+  blunderRateAfterThreeLosses: number | null;
+  overallBlunderRate: number | null;
+  insight: string;
+}
+
+export interface CoachBrilliant {
+  gameUrl: string | null;
+  account: string | null;
+  color: 'WHITE' | 'BLACK' | string | null;
+  opponent: string | null;
+  opponentRating: number | null;
+  result: string | null;
+  playedAt: string | null;
+  timeClass: string | null;
+  moveNumber: number;
+  ply: number;
+  san: string;
+  uci: string;
+  beforeFen: string;
+  afterFen: string;
+  bestMove: string | null;
+  centipawns: number | null;
+  mateIn: number | null;
+  sacrificeValue: number | null;
+  reason: string | null;
+}
+
+export interface CoachCompare {
+  from: string;
+  to: string;
+  fromInsights: CoachInsights;
+  toInsights: CoachInsights;
+}
+
+export interface CoachTrainingDrill {
+  id: string;
+  axis: string | null;
+  label: string;
+  description: string;
+  completedToday: boolean;
+  completions: number;
+  streak: number;
+  currentShare: number | null;
+  nextDayShare: number | null;
+}
+
+export interface CoachTrainingPlan {
+  date: string;
+  drills: CoachTrainingDrill[];
+  completedToday: number;
+  streak: number;
+  longestStreak: number;
+}
+
 export interface CoachPuzzlesResponse {
   puzzles: CoachPuzzle[];
   due: number;
@@ -275,6 +361,20 @@ export interface CoachPuzzleAttempt {
   puzzle: CoachPuzzle;
 }
 
+export interface CoachWeekComparison {
+  from: string;
+  to: string;
+  games: number;
+  mistakes: number;
+  blunders: number;
+  brilliantMoves: number;
+  averageCentipawnLoss: number | null;
+  previousGames: number;
+  previousMistakes: number;
+  previousBlunders: number;
+  previousAverageCentipawnLoss: number | null;
+}
+
 export interface CoachNarrative {
   date: string | null;
   source: 'AI' | 'RULE_BASED' | string;
@@ -282,6 +382,14 @@ export interface CoachNarrative {
   narrative: string;
   drills: string[];
   generatedAt: string | null;
+  week: CoachWeekComparison | null;
+}
+
+export interface CoachFollowUp {
+  question: string;
+  answer: string;
+  source: 'AI' | 'RULE_BASED' | string;
+  topics: string[];
 }
 
 export interface CoachInsights {
@@ -303,6 +411,8 @@ export interface CoachInsights {
   trend: CoachTrendPoint[];
   baselineRadar: CoachRadarMetric[];
   trendDays: number;
+  repertoire: CoachOpeningReport[];
+  sessions: CoachSessionReport | null;
 }
 
 export interface PracticePlayedMove {

@@ -2,22 +2,26 @@ package com.hermeschesscoach.service;
 
 import com.hermeschesscoach.dto.CoachCount;
 import com.hermeschesscoach.dto.CoachDailySummary;
+import com.hermeschesscoach.dto.CoachFollowUpResponse;
 import com.hermeschesscoach.dto.CoachInsightsResponse;
 import com.hermeschesscoach.dto.CoachNarrativeResponse;
 import com.hermeschesscoach.dto.CoachPhaseInsight;
 import com.hermeschesscoach.dto.CoachRadarMetric;
+import com.hermeschesscoach.dto.CoachSessionReport;
+import com.hermeschesscoach.dto.CoachTrendPoint;
+import com.hermeschesscoach.dto.CoachWeekComparison;
+import com.hermeschesscoach.operations.CoachMetrics;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
-import java.util.ArrayList;
+import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Produces a short coaching note from aggregate statistics. The deterministic
@@ -35,11 +39,22 @@ public class CoachNarrativeService {
             English, without markdown headings or bullet points.
             """;
 
+    private static final List<String> TOPICS = List.of(
+            "openings", "middlegame", "endgame", "tactics", "time management",
+            "training plan");
+
     private final CoachAiClient ai;
+    private final CoachMetrics metrics;
     private final JsonMapper mapper = JsonMapper.builder().build();
 
-    public CoachNarrativeService(CoachAiClient ai) {
+    @Autowired
+    public CoachNarrativeService(CoachAiClient ai, CoachMetrics metrics) {
         this.ai = ai;
+        this.metrics = metrics == null ? CoachMetrics.noop() : metrics;
+    }
+
+    public CoachNarrativeService(CoachAiClient ai) {
+        this(ai, CoachMetrics.noop());
     }
 
     public CoachNarrativeResponse narrate(CoachInsightsResponse insights) {
@@ -48,7 +63,7 @@ public class CoachNarrativeService {
                     null, "RULE_BASED", "No games to review",
                     "There is no analysed day yet. Refresh the coach after your next "
                             + "Chess.com session and I will build a training plan from the result.",
-                    genericDrills(), Instant.now().toString());
+                    genericDrills(), Instant.now().toString(), null);
         }
 
         List<CoachRadarMetric> weaknesses = insights.radar().stream()
@@ -64,6 +79,8 @@ public class CoachNarrativeService {
             if (answer != null && !answer.isBlank()) {
                 narrative = answer.trim();
                 source = "AI";
+            } else {
+                metrics.aiFailure();
             }
         }
 
@@ -72,8 +89,166 @@ public class CoachNarrativeService {
                 source,
                 headline(insights, weakest),
                 narrative,
-                drills(insights, weaknesses),
-                Instant.now().toString());
+                drills(weaknesses),
+                Instant.now().toString(),
+                weekComparison(insights));
+    }
+
+    /**
+     * Answers a follow-up about the aggregate report. Free text is accepted but
+     * only the known training topics produce an answer; anything else is
+     * redirected to the allowed list. No usernames or game URLs are used.
+     */
+    public CoachFollowUpResponse followUp(CoachInsightsResponse insights, String question) {
+        if (question == null || question.isBlank()) {
+            throw new IllegalArgumentException("question is required");
+        }
+        String trimmed = question.trim();
+        if (trimmed.length() > 200) {
+            throw new IllegalArgumentException("question is too long");
+        }
+        if (insights == null) {
+            return new CoachFollowUpResponse(trimmed,
+                    "There is no analysed day yet. Refresh the coach after your next session "
+                            + "and I will answer from the aggregate report.",
+                    "RULE_BASED", TOPICS);
+        }
+        String topic = detectTopic(trimmed.toLowerCase(Locale.ROOT));
+        if (topic == null) {
+            return new CoachFollowUpResponse(trimmed,
+                    "I can only answer questions about " + String.join(", ", TOPICS)
+                            + ". Try asking about your worst phase or your training plan.",
+                    "RULE_BASED", TOPICS);
+        }
+        return new CoachFollowUpResponse(trimmed, answerFor(topic, insights), "RULE_BASED", TOPICS);
+    }
+
+    private CoachWeekComparison weekComparison(CoachInsightsResponse insights) {
+        List<CoachTrendPoint> trend = insights.trend();
+        LocalDate to = LocalDate.parse(insights.date());
+        LocalDate currentFrom = to.minusDays(6);
+        LocalDate previousFrom = to.minusDays(13);
+        LocalDate previousTo = to.minusDays(7);
+        List<CoachTrendPoint> current = between(trend, currentFrom, to);
+        List<CoachTrendPoint> previous = between(trend, previousFrom, previousTo);
+        return new CoachWeekComparison(
+                currentFrom.toString(),
+                to.toString(),
+                sum(current, CoachTrendPoint::games),
+                sum(current, CoachTrendPoint::mistakes),
+                sum(current, CoachTrendPoint::blunders),
+                sum(current, CoachTrendPoint::brilliantMoves),
+                weightedCpl(current),
+                sum(previous, CoachTrendPoint::games),
+                sum(previous, CoachTrendPoint::mistakes),
+                sum(previous, CoachTrendPoint::blunders),
+                weightedCpl(previous));
+    }
+
+    private static List<CoachTrendPoint> between(List<CoachTrendPoint> trend,
+            LocalDate from, LocalDate to) {
+        if (trend == null) {
+            return List.of();
+        }
+        return trend.stream()
+                .filter(point -> {
+                    LocalDate day = LocalDate.parse(point.date());
+                    return !day.isBefore(from) && !day.isAfter(to);
+                })
+                .toList();
+    }
+
+    private static int sum(List<CoachTrendPoint> points,
+            java.util.function.ToIntFunction<CoachTrendPoint> value) {
+        return points.stream().mapToInt(value).sum();
+    }
+
+    private static Double weightedCpl(List<CoachTrendPoint> points) {
+        double weighted = 0;
+        int moves = 0;
+        for (CoachTrendPoint point : points) {
+            if (point.averageCentipawnLoss() != null && point.moves() > 0) {
+                weighted += point.averageCentipawnLoss() * point.moves();
+                moves += point.moves();
+            }
+        }
+        return moves == 0 ? null : Math.round(weighted / moves * 10.0) / 10.0;
+    }
+
+    private static String detectTopic(String question) {
+        if (question.contains("opening")) return "openings";
+        if (question.contains("middle")) return "middlegame";
+        if (question.contains("endgame") || question.contains("end game")
+                || question.contains("pawn ending")) return "endgame";
+        if (question.contains("tactic") || question.contains("puzzle")
+                || question.contains("blunder") || question.contains("missed")) return "tactics";
+        if (question.contains("time") || question.contains("tilt")
+                || question.contains("streak") || question.contains("session")) return "time management";
+        if (question.contains("plan") || question.contains("train")
+                || question.contains("drill") || question.contains("focus")) return "training plan";
+        return null;
+    }
+
+    private String answerFor(String topic, CoachInsightsResponse insights) {
+        return switch (topic) {
+            case "openings" -> openingsAnswer(insights);
+            case "middlegame" -> "Middlegame mistakes are " + share(insights, "MIDDLEGAME")
+                    + "% of your flagged moves. Before every middlegame move, scan for loose pieces, "
+                    + "checks and captures.";
+            case "endgame" -> "Endgame mistakes are " + share(insights, "ENDGAME")
+                    + "% of flagged moves, with pawn endgames at " + share(insights, "PAWN_ENDGAME")
+                    + "%. Practise converting a small material edge with an active king.";
+            case "tactics" -> "Tactics account for " + share(insights, "TACTICS")
+                    + "% of your flagged moves. Short puzzles on loose pieces and missed captures "
+                    + "are the fastest way to cut that number.";
+            case "time management" -> timeAnswer(insights);
+            case "training plan" -> "Your current plan: " + String.join(" ",
+                    drills(insights.radar().stream()
+                            .filter(metric -> metric.value() > 0)
+                            .sorted(Comparator.comparingInt(CoachRadarMetric::value).reversed())
+                            .toList()));
+            default -> "Ask about your openings, middlegame, endgame, tactics, time management "
+                    + "or training plan.";
+        };
+    }
+
+    private String openingsAnswer(CoachInsightsResponse insights) {
+        if (insights.repertoire().isEmpty()) {
+            return "There is no opening data in this window yet. Play a few games and refresh "
+                    + "the coach to see win rates by opening and colour.";
+        }
+        var mostPlayed = insights.repertoire().stream()
+                .max(Comparator.comparingInt(report -> report.games()))
+                .orElseThrow();
+        var best = insights.repertoire().stream()
+                .max(Comparator.comparingDouble(report -> report.winRate()))
+                .orElse(mostPlayed);
+        return "Your most-played line is " + mostPlayed.name() + " (" + mostPlayed.eco()
+                + ") as " + mostPlayed.color().toLowerCase(Locale.ROOT) + ", with "
+                + mostPlayed.games() + " games and a " + mostPlayed.winRate() + "% win rate. "
+                + "Your best-scoring line is " + best.name() + " at " + best.winRate() + "%.";
+    }
+
+    private String timeAnswer(CoachInsightsResponse insights) {
+        CoachSessionReport sessions = insights.sessions();
+        if (sessions == null || sessions.timeClasses().isEmpty()) {
+            return "There is no time-class data in this window yet. Play a few games and refresh "
+                    + "the coach to compare bullet, blitz and rapid.";
+        }
+        var best = sessions.timeClasses().stream()
+                .max(Comparator.comparingDouble(split -> split.winRate()))
+                .orElseThrow();
+        return sessions.insight() + " Your best time class is " + best.timeClass() + " at "
+                + best.winRate() + "% win rate. Longest loss streak: "
+                + sessions.longestLossStreak() + " games.";
+    }
+
+    private static int share(CoachInsightsResponse insights, String key) {
+        return insights.radar().stream()
+                .filter(metric -> key.equals(metric.key()))
+                .mapToInt(CoachRadarMetric::value)
+                .findFirst()
+                .orElse(0);
     }
 
     private String headline(CoachInsightsResponse insights, CoachRadarMetric weakest) {
@@ -146,36 +321,14 @@ public class CoachNarrativeService {
         };
     }
 
-    private List<String> drills(CoachInsightsResponse insights, List<CoachRadarMetric> weaknesses) {
-        Set<String> drills = new LinkedHashSet<>();
-        for (CoachRadarMetric weakness : weaknesses) {
-            drills.add(drillFor(weakness.key()));
-            if (drills.size() == 3) {
-                break;
-            }
-        }
-        drills.addAll(genericDrills());
-        return new ArrayList<>(drills).stream().limit(3).toList();
-    }
-
-    private String drillFor(String axis) {
-        return switch (axis) {
-            case "OPENING" -> "Replay yesterday's opening and write a one-line plan for move 10 (10 min).";
-            case "MIDDLEGAME" -> "Do a five-minute blunder check before every middlegame move in your next game.";
-            case "ENDGAME" -> "Play three rook-and-pawn endgames against the engine (15 min).";
-            case "TACTICS" -> "Solve ten puzzles on loose pieces and missed captures (10 min).";
-            case "KING_SIDE" -> "Defend a king-side attack position for ten moves without moving a pawn (10 min).";
-            case "QUEEN_SIDE" -> "Study one queen-side pawn structure and play the resulting position out (15 min).";
-            case "PAWN_ENDGAME" -> "Play five king-and-pawn endgames to a conversion (15 min).";
-            default -> "Review your highest-CPL game and mark the first turning point (10 min).";
-        };
+    private List<String> drills(List<CoachRadarMetric> weaknesses) {
+        return CoachDrillCatalog.forWeaknesses(weaknesses).stream()
+                .map(CoachDrillCatalog.Drill::description)
+                .toList();
     }
 
     private List<String> genericDrills() {
-        return List.of(
-                "Review your highest-CPL game and mark the first move where the position turned (10 min).",
-                "Before every middlegame move, check checks, captures and threats (5 min per game).",
-                "Play one 10-minute game with one goal: finish development before move 10.");
+        return CoachDrillCatalog.genericDescriptions();
     }
 
     private String prompt(CoachInsightsResponse insights) {
@@ -205,6 +358,7 @@ public class CoachNarrativeService {
                 .toList());
         stats.put("topPatterns", topCounts(insights.patterns()));
         stats.put("topPieces", topCounts(insights.pieces()));
+        stats.put("last7Days", weekComparison(insights));
 
         String json;
         try {

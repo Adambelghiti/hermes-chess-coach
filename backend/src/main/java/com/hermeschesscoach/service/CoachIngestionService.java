@@ -4,6 +4,7 @@ import com.github.bhlangonijr.chesslib.Board;
 import com.github.bhlangonijr.chesslib.Piece;
 import com.github.bhlangonijr.chesslib.Square;
 import com.hermeschesscoach.dto.AnalyzedMoveResponse;
+import com.hermeschesscoach.dto.BrilliantMoveResponse;
 import com.hermeschesscoach.dto.ChessArchivesResponse;
 import com.hermeschesscoach.dto.ChessGamePlayer;
 import com.hermeschesscoach.dto.ChessGameResponse;
@@ -11,10 +12,12 @@ import com.hermeschesscoach.dto.ChessMonthlyGamesResponse;
 import com.hermeschesscoach.dto.CoachRefreshStatus;
 import com.hermeschesscoach.dto.GameAnalysisResponse;
 import com.hermeschesscoach.dto.PlayedMove;
+import com.hermeschesscoach.model.CoachBrilliantMove;
 import com.hermeschesscoach.model.CoachDataset;
 import com.hermeschesscoach.model.CoachFlaggedMove;
 import com.hermeschesscoach.model.CoachGameRecord;
 import com.hermeschesscoach.model.MoveClassification;
+import com.hermeschesscoach.operations.CoachMetrics;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -63,9 +66,10 @@ public class CoachIngestionService {
     private final Clock clock;
     private final ZoneId zone;
     private final ApplicationEventPublisher events;
+    private final CoachMetrics metrics;
     private final ExecutorService executor;
-    private final AtomicReference<CoachRefreshStatus> status =
-            new AtomicReference<>(CoachRefreshStatus.idle(List.of()));
+    private final Map<String, AtomicReference<CoachRefreshStatus>> statuses =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     @Autowired
     public CoachIngestionService(
@@ -76,9 +80,10 @@ public class CoachIngestionService {
             CoachPatternService patterns,
             @Value("${coach.max-games-per-account:50}") int maxGamesPerAccount,
             @Value("${coach.analysis-depth:12}") int depth,
-            @Value("${coach.time-zone:UTC}") String timeZone) {
+            @Value("${coach.time-zone:UTC}") String timeZone,
+            CoachMetrics metrics) {
         this(chessCom, reviews, accounts, store, patterns, maxGamesPerAccount, depth,
-                Clock.systemUTC(), ZoneId.of(timeZone), event -> { });
+                Clock.systemUTC(), ZoneId.of(timeZone), event -> { }, metrics);
     }
 
     CoachIngestionService(
@@ -92,7 +97,7 @@ public class CoachIngestionService {
             Clock clock,
             ZoneId zone) {
         this(chessCom, reviews, accounts, store, patterns, maxGamesPerAccount, depth,
-                clock, zone, event -> { });
+                clock, zone, event -> { }, CoachMetrics.noop());
     }
 
     CoachIngestionService(
@@ -106,6 +111,22 @@ public class CoachIngestionService {
             Clock clock,
             ZoneId zone,
             ApplicationEventPublisher events) {
+        this(chessCom, reviews, accounts, store, patterns, maxGamesPerAccount, depth,
+                clock, zone, events, CoachMetrics.noop());
+    }
+
+    CoachIngestionService(
+            ChessComService chessCom,
+            GameReviewService reviews,
+            CoachAccountService accounts,
+            CoachStore store,
+            CoachPatternService patterns,
+            int maxGamesPerAccount,
+            int depth,
+            Clock clock,
+            ZoneId zone,
+            ApplicationEventPublisher events,
+            CoachMetrics metrics) {
         if (maxGamesPerAccount < 1 || maxGamesPerAccount > 50) {
             throw new IllegalArgumentException("Coach game limit must be 1–50 per account");
         }
@@ -122,16 +143,22 @@ public class CoachIngestionService {
         this.clock = clock;
         this.zone = zone;
         this.events = events;
+        this.metrics = metrics == null ? CoachMetrics.noop() : metrics;
         this.executor = Executors.newSingleThreadExecutor(
                 Thread.ofPlatform().daemon().name("coach-refresh-").factory());
-        status.set(CoachRefreshStatus.idle(accounts.accounts()));
     }
 
     public synchronized CoachRefreshStatus start() {
+        return start(CoachOwner.DEFAULT);
+    }
+
+    public synchronized CoachRefreshStatus start(String owner) {
+        String normalized = CoachOwner.normalize(owner);
         if (!accounts.configured()) {
             throw new IllegalStateException(
                     "Set COACH_ACCOUNTS to the two Chess.com usernames before refreshing");
         }
+        AtomicReference<CoachRefreshStatus> status = statusFor(normalized);
         CoachRefreshStatus current = status.get();
         if ("RUNNING".equals(current.state())) {
             return current;
@@ -140,20 +167,31 @@ public class CoachIngestionService {
                 "RUNNING", 0, 0, "Fetching yesterday's games…", Instant.now().toString(), null,
                 accounts.accounts());
         status.set(running);
-        executor.execute(this::refresh);
+        executor.execute(() -> refresh(normalized));
         return running;
     }
 
     public CoachRefreshStatus status() {
-        return status.get();
+        return status(CoachOwner.DEFAULT);
     }
 
-    private void refresh() {
+    public CoachRefreshStatus status(String owner) {
+        return statusFor(CoachOwner.normalize(owner)).get();
+    }
+
+    private AtomicReference<CoachRefreshStatus> statusFor(String owner) {
+        return statuses.computeIfAbsent(owner,
+                key -> new AtomicReference<>(CoachRefreshStatus.idle(accounts.accounts())));
+    }
+
+    private void refresh(String owner) {
+        AtomicReference<CoachRefreshStatus> status = statusFor(owner);
         String startedAt = status.get().startedAt();
+        long startedNanos = System.nanoTime();
         int completed = 0;
         int total = 0;
         try {
-            CoachDataset previous = store.load();
+            CoachDataset previous = store.load(owner);
             Map<String, CoachGameRecord> byUrl = new LinkedHashMap<>();
             for (CoachGameRecord game : previous.games()) {
                 if (game.url() != null) {
@@ -193,12 +231,14 @@ public class CoachIngestionService {
 
             CoachDataset saved = new CoachDataset(
                     Instant.now().toString(), List.copyOf(byUrl.values()));
-            store.save(saved);
+            store.save(owner, saved);
             CoachRefreshStatus succeeded = new CoachRefreshStatus("SUCCEEDED", completed, total,
                     total == 0 ? "Everything is already up to date."
                             : "Imported " + completed + " new game" + (completed == 1 ? "" : "s") + ".",
                     startedAt, Instant.now().toString(), accounts.accounts());
             status.set(succeeded);
+            metrics.refreshFinished(
+                    java.time.Duration.ofNanos(System.nanoTime() - startedNanos), true);
             try {
                 events.publishEvent(new CoachRefreshCompletedEvent(succeeded, saved, targetDate));
             } catch (RuntimeException listenerFailure) {
@@ -208,6 +248,8 @@ public class CoachIngestionService {
             }
         } catch (Exception failure) {
             LOG.warn("Coach refresh failed after {} of {} games", completed, total, failure);
+            metrics.refreshFinished(
+                    java.time.Duration.ofNanos(System.nanoTime() - startedNanos), false);
             String message = failure.getMessage();
             status.set(new CoachRefreshStatus("FAILED", completed, total,
                     "Refresh failed" + (message == null || message.isBlank() ? "." : ": " + message),
@@ -287,6 +329,7 @@ public class CoachIngestionService {
     private CoachGameRecord analyse(Candidate candidate) throws Exception {
         GameAnalysisResponse review = reviews.analyzeGame(candidate.game.pgn(), depth);
         List<CoachFlaggedMove> flagged = new ArrayList<>();
+        List<CoachBrilliantMove> brilliantGallery = new ArrayList<>();
         int brilliantMoves = 0;
         int cplSamples = 0;
         double cplTotal = 0;
@@ -306,6 +349,20 @@ public class CoachIngestionService {
                             && analysed.brilliantDetails().brilliant());
             if (brilliant) {
                 brilliantMoves++;
+                BrilliantMoveResponse details = analysed.brilliantDetails();
+                brilliantGallery.add(new CoachBrilliantMove(
+                        move.ply(),
+                        move.moveNumber(),
+                        move.color(),
+                        move.san(),
+                        move.uci(),
+                        move.beforeFen(),
+                        move.afterFen(),
+                        analysed.analysis().bestMove(),
+                        analysed.analysis().afterEvaluation(),
+                        analysed.analysis().afterMateIn(),
+                        details == null ? null : details.sacrificeValue(),
+                        details == null ? "Classified brilliant" : details.reason()));
             }
             if (classification != MoveClassification.MISTAKE
                     && classification != MoveClassification.BLUNDER) {
@@ -347,7 +404,9 @@ public class CoachIngestionService {
                 flagged,
                 brilliantMoves,
                 averageCpl,
-                CoachGameRecord.CURRENT_METRICS_VERSION);
+                CoachGameRecord.CURRENT_METRICS_VERSION,
+                candidate.game.timeClass(),
+                brilliantGallery);
     }
 
     private double round1(double value) {

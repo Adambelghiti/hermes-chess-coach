@@ -51,6 +51,13 @@ PGN headers and caller-supplied owner fields never set ownership. Review respons
 and statistics schemas are unchanged. Trusted direct Java service callers without
 a SecurityContext use a reserved internal identity, never exposed by HTTP.
 
+Coach data follows the same rule. The bearer-token principal selects the owner,
+which must match `[A-Za-z0-9_-]{1,64}`; datasets, puzzles, training history and
+practice games are stored and read under that owner. The browser cannot supply or
+change it. A non-default owner's files live in `<COACH_DATA_DIR>/<owner>/`. Demo
+mode merely masks names; it is not an authorization boundary and should sit
+behind an authenticating proxy such as Cloudflare Access.
+
 - `hermes.rate.requests-per-minute`: 240 authenticated requests per identity,
   including polls and operations requests.
 - `hermes.rate.reviews-per-minute`: 12 review POSTs per identity, shared between
